@@ -1,0 +1,15 @@
+.DS_Store
+.idea/
+.vscode/
+*.iml
+backend/target/
+frontend/node_modules/
+frontend/dist/
+*.local
+__pycache__/
+frontend/dist-pages/
+
+# 本地环境配置
+.env
+.env.*
+!.env.example

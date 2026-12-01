@@ -1,0 +1,182 @@
+[
+  {
+    "year": 2015,
+    "id": "MOD09A1.A2015113.h27v05.061.2021323173037",
+    "start": "2015-04-23",
+    "end": "2015-04-30",
+    "assets": {
+      "sur_refl_b01": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2015113/MOD09A1.A2015113.h27v05.061.2021323173037_sur_refl_b01.tif",
+      "sur_refl_b02": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2015113/MOD09A1.A2015113.h27v05.061.2021323173037_sur_refl_b02.tif",
+      "sur_refl_state_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2015113/MOD09A1.A2015113.h27v05.061.2021323173037_sur_refl_state_500m.tif",
+      "sur_refl_qc_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2015113/MOD09A1.A2015113.h27v05.061.2021323173037_sur_refl_qc_500m.tif"
+    },
+    "sha256": {
+      "sur_refl_b01": "66e1d9f0f1db90c255bbf22f2415c12dddf60d6963ff6589bf4faa62503d66f5",
+      "sur_refl_b02": "e45e808ad3412d45147b81278ec08fa3790d8b4a75a45ba9b595464d6fde9f79",
+      "sur_refl_state_500m": "c783468186cb56b54a70ae065840ecb8b109dd30cefcfe4a0794ab4376e35a0b",
+      "sur_refl_qc_500m": "3dd06bac6393fa7921f875aa7c21ca189610a240d9b770f2674e25ddd3974b10"
+    }
+  },
+  {
+    "year": 2016,
+    "id": "MOD09A1.A2016113.h27v05.061.2021348193501",
+    "start": "2016-04-22",
+    "end": "2016-04-29",
+    "assets": {
+      "sur_refl_b01": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2016113/MOD09A1.A2016113.h27v05.061.2021348193501_sur_refl_b01.tif",
+      "sur_refl_b02": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2016113/MOD09A1.A2016113.h27v05.061.2021348193501_sur_refl_b02.tif",
+      "sur_refl_state_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2016113/MOD09A1.A2016113.h27v05.061.2021348193501_sur_refl_state_500m.tif",
+      "sur_refl_qc_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2016113/MOD09A1.A2016113.h27v05.061.2021348193501_sur_refl_qc_500m.tif"
+    },
+    "sha256": {
+      "sur_refl_b01": "5c89e3ee6bda26e5ade284f921f1fc59a2363ac7a9ace957cc4ffc5832acc7e9",
+      "sur_refl_b02": "9e7ebb009de09a58a9cdc667cba0c8a94764c3c5275b6783b3c8ac70b2cc6981",
+      "sur_refl_state_500m": "f73b923738c12900fd6502cd790e889f1ae41a3ad3c51111a66de104a2a07fd6",
+      "sur_refl_qc_500m": "4e3adc604e9b8f213667ec367c2a349a18bc324a05a0b5e5ca9c6667420e9290"
+    }
+  },
+  {
+    "year": 2017,
+    "id": "MOD09A1.A2017113.h27v05.061.2021271172615",
+    "start": "2017-04-23",
+    "end": "2017-04-30",
+    "assets": {
+      "sur_refl_b01": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2017113/MOD09A1.A2017113.h27v05.061.2021271172615_sur_refl_b01.tif",
+      "sur_refl_b02": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2017113/MOD09A1.A2017113.h27v05.061.2021271172615_sur_refl_b02.tif",
+      "sur_refl_state_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2017113/MOD09A1.A2017113.h27v05.061.2021271172615_sur_refl_state_500m.tif",
+      "sur_refl_qc_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2017113/MOD09A1.A2017113.h27v05.061.2021271172615_sur_refl_qc_500m.tif"
+    },
+    "sha256": {
+      "sur_refl_b01": "e72e64084b8d2a33b06d0965242dedecfa6ff602878b8761a723e26e70337c4e",
+      "sur_refl_b02": "f5bac2d7797788f8e2db9a48cd79eb6b503539ec958166dea78573fc35d27ce0",
+      "sur_refl_state_500m": "7403d11aa9c474df5ba1d1f5f1568405f4ab10fbe12c054cac0c1960c249ffe2",
+      "sur_refl_qc_500m": "fe7800bbca24f4d063399d7b5c66c95e9f0c0f851ec05152dfb2818f056545d2"
+    }
+  },
+  {
+    "year": 2018,
+    "id": "MOD09A1.A2018113.h27v05.061.2021327234655",
+    "start": "2018-04-23",
+    "end": "2018-04-30",
+    "assets": {
+      "sur_refl_b01": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2018113/MOD09A1.A2018113.h27v05.061.2021327234655_sur_refl_b01.tif",
+      "sur_refl_b02": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2018113/MOD09A1.A2018113.h27v05.061.2021327234655_sur_refl_b02.tif",
+      "sur_refl_state_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2018113/MOD09A1.A2018113.h27v05.061.2021327234655_sur_refl_state_500m.tif",
+      "sur_refl_qc_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2018113/MOD09A1.A2018113.h27v05.061.2021327234655_sur_refl_qc_500m.tif"
+    },
+    "sha256": {
+      "sur_refl_b01": "f910782a46b214862a78c680b584b8ef13830dd58c238b1363c958719f213078",
+      "sur_refl_b02": "b85d314e50be8c0c39a185d22459fce20453618e7e7080c77c851d0227779d97",
+      "sur_refl_state_500m": "d05612c1036830db03954088c85d82141e315a97ff90b35daef5da741fae1fdc",
+      "sur_refl_qc_500m": "64a63344868aef77b91900139bed2bcda45b9aec43778b7959ce5d380beb5f81"
+    }
+  },
+  {
+    "year": 2019,
+    "id": "MOD09A1.A2019113.h27v05.061.2020293060002",
+    "start": "2019-04-23",
+    "end": "2019-04-30",
+    "assets": {
+      "sur_refl_b01": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2019113/MOD09A1.A2019113.h27v05.061.2020293060002_sur_refl_b01.tif",
+      "sur_refl_b02": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2019113/MOD09A1.A2019113.h27v05.061.2020293060002_sur_refl_b02.tif",
+      "sur_refl_state_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2019113/MOD09A1.A2019113.h27v05.061.2020293060002_sur_refl_state_500m.tif",
+      "sur_refl_qc_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2019113/MOD09A1.A2019113.h27v05.061.2020293060002_sur_refl_qc_500m.tif"
+    },
+    "sha256": {
+      "sur_refl_b01": "b5402d3d85ae111e11f8d7453e0ebcc81272cecfa81f0318388ce5889283ac82",
+      "sur_refl_b02": "7828d176fbadda3ab8772da3a09651c48299c01ef4ad921d750c7695d69a191d",
+      "sur_refl_state_500m": "da14583c142f362bdfbb446673cfbe1e480995e101961ad2fc6973a833af63f9",
+      "sur_refl_qc_500m": "3f57410ea2504ed54eb7262ecf1cc6c4278e9f602bcfcd45e698ba67e356a541"
+    }
+  },
+  {
+    "year": 2020,
+    "id": "MOD09A1.A2020113.h27v05.061.2020333060650",
+    "start": "2020-04-22",
+    "end": "2020-04-29",
+    "assets": {
+      "sur_refl_b01": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2020113/MOD09A1.A2020113.h27v05.061.2020333060650_sur_refl_b01.tif",
+      "sur_refl_b02": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2020113/MOD09A1.A2020113.h27v05.061.2020333060650_sur_refl_b02.tif",
+      "sur_refl_state_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2020113/MOD09A1.A2020113.h27v05.061.2020333060650_sur_refl_state_500m.tif",
+      "sur_refl_qc_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2020113/MOD09A1.A2020113.h27v05.061.2020333060650_sur_refl_qc_500m.tif"
+    },
+    "sha256": {
+      "sur_refl_b01": "dea8fd53e50f8a3f40c00e4aaf3cae7ad41a634a41a8b026a6dd783723c30653",
+      "sur_refl_b02": "e12312a20ce2f4d9e0591367cba84351a2e2071a419f52c3f73888869b5bb056",
+      "sur_refl_state_500m": "5cd868369b7c7f52ebc5378714dc4cdb0b3e1850dd64607a81d58036b1d2c997",
+      "sur_refl_qc_500m": "423a425a20a4d124ecf5b29667bf4365a2a52ba6d01e4dd8bd5fe91ec60754be"
+    }
+  },
+  {
+    "year": 2021,
+    "id": "MOD09A1.A2021113.h27v05.061.2021122070958",
+    "start": "2021-04-23",
+    "end": "2021-04-30",
+    "assets": {
+      "sur_refl_b01": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2021113/MOD09A1.A2021113.h27v05.061.2021122070958_sur_refl_b01.tif",
+      "sur_refl_b02": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2021113/MOD09A1.A2021113.h27v05.061.2021122070958_sur_refl_b02.tif",
+      "sur_refl_state_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2021113/MOD09A1.A2021113.h27v05.061.2021122070958_sur_refl_state_500m.tif",
+      "sur_refl_qc_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2021113/MOD09A1.A2021113.h27v05.061.2021122070958_sur_refl_qc_500m.tif"
+    },
+    "sha256": {
+      "sur_refl_b01": "7eaf09b25b0db3858fc87a09e9539f72979172458cdd3ed69f01cc39dc33e97b",
+      "sur_refl_b02": "5adfbfa4fc9a47e71eed7b74041b6fbf71b3bd1f9d2c742eb0b063b80f876187",
+      "sur_refl_state_500m": "186cff82c80e3a46aec0c335083fa57549bd7b8a539c8ee7a527d26fba315923",
+      "sur_refl_qc_500m": "b43ae9175e80c6c7646f6b16dec5a8d6c43b8cfc1e090e998e52f45de9f7b8d0"
+    }
+  },
+  {
+    "year": 2022,
+    "id": "MOD09A1.A2022113.h27v05.061.2022122192642",
+    "start": "2022-04-23",
+    "end": "2022-04-30",
+    "assets": {
+      "sur_refl_b01": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2022113/MOD09A1.A2022113.h27v05.061.2022122192642_sur_refl_b01.tif",
+      "sur_refl_b02": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2022113/MOD09A1.A2022113.h27v05.061.2022122192642_sur_refl_b02.tif",
+      "sur_refl_state_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2022113/MOD09A1.A2022113.h27v05.061.2022122192642_sur_refl_state_500m.tif",
+      "sur_refl_qc_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2022113/MOD09A1.A2022113.h27v05.061.2022122192642_sur_refl_qc_500m.tif"
+    },
+    "sha256": {
+      "sur_refl_b01": "11f80c6e2a9031fdb91ae7f53d6719ace1760a3ccbe766d3906cfa34e01d26f5",
+      "sur_refl_b02": "3ae94f28cb77809deed3f90fce6c04e8d3c997cf0268626d1441f618255ff130",
+      "sur_refl_state_500m": "221cf682840c20749e9bb5eb016496b2d2a9a94b1e4e9ef8957971d07693bc76",
+      "sur_refl_qc_500m": "69794edae265d425cf66e3a24e8a00f84f34b3464eb07b6d5bac192714bb0ff7"
+    }
+  },
+  {
+    "year": 2023,
+    "id": "MOD09A1.A2023113.h27v05.061.2023122031614",
+    "start": "2023-04-23",
+    "end": "2023-04-30",
+    "assets": {
+      "sur_refl_b01": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2023113/MOD09A1.A2023113.h27v05.061.2023122031614_sur_refl_b01.tif",
+      "sur_refl_b02": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2023113/MOD09A1.A2023113.h27v05.061.2023122031614_sur_refl_b02.tif",
+      "sur_refl_state_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2023113/MOD09A1.A2023113.h27v05.061.2023122031614_sur_refl_state_500m.tif",
+      "sur_refl_qc_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2023113/MOD09A1.A2023113.h27v05.061.2023122031614_sur_refl_qc_500m.tif"
+    },
+    "sha256": {
+      "sur_refl_b01": "97fe1714011cfd132d064f386edc2b5a2a3f9ee82d86e4162897fbb7376b9b3d",
+      "sur_refl_b02": "591a1b0d0aa1ffa5ffdf2fef644b68dfc68bcadcf3df4369541ed1f4a70fa359",
+      "sur_refl_state_500m": "4de4ca02662d99c7c90c1219d05eade95578e05e1d2d69f0a7af024935c64803",
+      "sur_refl_qc_500m": "1f65437dcb7a1ab92d9a6fde20dcd12ec36a58827c65656961ef3d2d1c9503c1"
+    }
+  },
+  {
+    "year": 2024,
+    "id": "MOD09A1.A2024113.h27v05.061.2024122124654",
+    "start": "2024-04-22",
+    "end": "2024-04-29",
+    "assets": {
+      "sur_refl_b01": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2024113/MOD09A1.A2024113.h27v05.061.2024122124654_sur_refl_b01.tif",
+      "sur_refl_b02": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2024113/MOD09A1.A2024113.h27v05.061.2024122124654_sur_refl_b02.tif",
+      "sur_refl_state_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2024113/MOD09A1.A2024113.h27v05.061.2024122124654_sur_refl_state_500m.tif",
+      "sur_refl_qc_500m": "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD09A1/27/05/2024113/MOD09A1.A2024113.h27v05.061.2024122124654_sur_refl_qc_500m.tif"
+    },
+    "sha256": {
+      "sur_refl_b01": "c3549ee2e2e611c66533f153f017a16ec17d24ac168635225e7a0c1a56f392fc",
+      "sur_refl_b02": "3e2f836f1e8220f260db717721162af30b6d042fb47e431a10261143b375b310",
+      "sur_refl_state_500m": "f8595e6abc4499b6aa37318c626c2a7bfdb34def7d94698904a305013504fcda",
+      "sur_refl_qc_500m": "2283f65e5a66ea35e3b635ab12033f7b9e52e3728e0d66bc3ae124d79d9bf237"
+    }
+  }
+]
