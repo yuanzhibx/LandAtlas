@@ -22,12 +22,16 @@ async function mapQuery(path, signal) {
   if (!publicAtlas) return request(path, { signal })
   const response = await fetch(import.meta.env.BASE_URL + 'snapshots' + path + '.json.gz', { signal })
   if (!response.ok) throw new Error('公开地图数据加载失败，请重试。')
+  return (await unpackSnapshot(response)).json()
+}
+
+export async function unpackSnapshot(response) {
   const file = await response.blob()
   const header = new Uint8Array(await file.slice(0, 2).arrayBuffer())
-  if (header[0] === 31 && header[1] === 139) {
-    return new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).json()
-  }
-  return JSON.parse(await file.text())
+  // 某些服务器设置 Content-Encoding，浏览器会先自动解压。
+  const stream = header[0] === 31 && header[1] === 139
+    ? file.stream().pipeThrough(new DecompressionStream('gzip')) : file.stream()
+  return new Response(stream)
 }
 
 export const fetchYear = (year, signal) => mapQuery('/years/' + year, signal)

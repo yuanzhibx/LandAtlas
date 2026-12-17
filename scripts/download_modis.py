@@ -55,8 +55,8 @@ def read_range(url, first, last):
     return read_url(url, {'Range': f'bytes={first}-{last}'}, (first, last))
 
 
-def province_window(ds):
-    layer = ogr.Open(str(DATA / 'shandong.geojson'))
+def province_window(ds, padding=8, boundary=DATA/'shandong.geojson'):
+    layer = ogr.Open(str(boundary))
     feature = layer.GetLayer(0).GetNextFeature()
     geom = feature.GetGeometryRef().Clone()
     src = osr.SpatialReference()
@@ -66,8 +66,8 @@ def province_window(ds):
     geom.Transform(osr.CoordinateTransformation(src, ds.GetSpatialRef()))
     west, east, south, north = geom.GetEnvelope()
     x, dx, _, y, _, dy = ds.GetGeoTransform()
-    left, right = math.floor((west-x)/dx)-8, math.ceil((east-x)/dx)+8
-    top, bottom = math.floor((north-y)/dy)-8, math.ceil((south-y)/dy)+8
+    left, right = math.floor((west-x)/dx)-padding, math.ceil((east-x)/dx)+padding
+    top, bottom = math.floor((north-y)/dy)-padding, math.ceil((south-y)/dy)+padding
     if not (0 <= left < right <= ds.RasterXSize and 0 <= top < bottom <= ds.RasterYSize):
         raise ValueError('源瓦片未完全覆盖山东省界')
     return left, top, right-left, bottom-top
@@ -80,8 +80,13 @@ def fetch_band(item, band, token, workers, directory):
     if target.exists():
         existing = gdal.Open(str(target))
         if existing.GetMetadataItem('LOCALGRANULEID') == item['id'] + '.hdf':
-            existing.ReadAsArray()
-            return
+            try:
+                province_window(existing, padding=0)
+            except ValueError:
+                pass
+            else:
+                existing.ReadAsArray()
+                return
     # COG 的块索引位于文件头，只传输原分辨率下与省域相交的窗口所需块。
     with tempfile.TemporaryDirectory() as temp:
         sparse = Path(temp) / 'source.tif'

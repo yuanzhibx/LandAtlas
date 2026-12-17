@@ -105,7 +105,8 @@ def prepare_layers(output):
         write_theme(f'ndvi_{year}', ndvi, [entry['color'] for entry in observation['stats']])
 
     with gdal.VectorTranslate(str(output / 'province.shp'), str(DATA / 'shandong.geojson'),
-                              format='ESRI Shapefile', layerName='province', dstSRS='EPSG:4326'):
+                              format='ESRI Shapefile', layerName='province', dstSRS='EPSG:4326',
+                              layerCreationOptions=['ENCODING=UTF-8']):
         pass
     with ZipFile(output / 'province.zip', 'w', compression=ZIP_DEFLATED) as archive:
         for file in sorted(output.glob('province.*')):
@@ -155,7 +156,7 @@ def publish_layers(output, url, workspace, user, password):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', default='http://127.0.0.1:8081/geoserver')
-    parser.add_argument('--workspace', default='salinity')
+    parser.add_argument('--workspace', default='salinity_v2')
     parser.add_argument('--output', type=Path, help='保留生成的 GeoTIFF 和省界压缩包')
     parser.add_argument('--prepare-only', action='store_true', help='仅生成文件，需要同时指定 --output')
     args = parser.parse_args()

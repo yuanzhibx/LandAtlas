@@ -1,7 +1,6 @@
 <script setup>
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { getRenderPixel } from 'ol/render.js'
-import { apply } from 'ol/transform.js'
+import { apply, multiply } from 'ol/transform.js'
 import OlMap from 'ol/Map.js'
 import Feature from 'ol/Feature.js'
 import View from 'ol/View.js'
@@ -15,28 +14,27 @@ import { defaults as defaultInteractions } from 'ol/interaction/defaults.js'
 import ImageLayer from 'ol/layer/Image.js'
 import VectorLayer from 'ol/layer/Vector.js'
 import { fromLonLat, toLonLat, transformExtent } from 'ol/proj.js'
-import ImageCanvasSource from 'ol/source/ImageCanvas.js'
 import ImageStatic from 'ol/source/ImageStatic.js'
 import ImageWMS from 'ol/source/ImageWMS.js'
 import VectorSource from 'ol/source/Vector.js'
 import { Circle as CircleStyle, Fill, Stroke, Style } from 'ol/style.js'
 import 'ol/ol.css'
-import { drawCroplandDetail } from './croplandDetail.js'
+import { createThematicLayers } from './thematicLayers.js'
 import region from './assets/shandong-grid.json'
+import provinceUrl from '../../data/shandong/shandong.geojson?url'
 import coverUrl from './assets/shandong-cover.png'
 import maskUrl from './assets/shandong-cropland-mask.png'
 
-const props = defineProps({ snapshot: Object, cropland: Object, mode: String, showSalinity: Boolean,
+const props = defineProps({ presentation: Object, cropland: Object, landsatBase: Object,
   opacity: Number, analysisOpen: Boolean, city: Object, selectedCell: Object })
-const emit = defineEmits(['viewport', 'pick', 'reset'])
+const emit = defineEmits(['viewport', 'pick', 'reset', 'present'])
 const container = ref(null)
 const canZoomIn = ref(false)
 const canZoomOut = ref(false)
 const mapReady = ref(false)
 const mapError = ref('')
-const gridError = ref(false)
 const serviceErrors = ref(new Set())
-const workspace = import.meta.env.VITE_WMS_WORKSPACE || 'salinity'
+const workspace = import.meta.env.VITE_WMS_WORKSPACE || 'salinity_v2'
 const wmsUrl = import.meta.env.VITE_WMS_URL ?? (import.meta.env.MODE === 'pages' ? '' : '/geoserver/' + workspace + '/wms')
 const extent = transformExtent(region.bounds, 'EPSG:4326', 'EPSG:3857')
 const [west, south, east, north] = region.bounds
@@ -50,8 +48,6 @@ function fitPadding() {
   return [Math.min(70, height * 0.15), width >= 900 && props.analysisOpen ? 326 : 18,
     Math.min(115, height * 0.22), 18]
 }
-// 按 Web Mercator 每个屏幕像素的投影米数切换到细节。
-const detailResolution = 120
 const cropMask = new Image()
 const labels = [
   { name: '北京', point: [39.90, 116.41], type: 'city' },
@@ -85,26 +81,24 @@ let map
 let view
 let observer
 let provinceExtent
-let snapshotCanvas
-let snapshotLayer
-let themeLayer
-let localBorder
-let activeTheme = ''
-let drawnSnapshot
-let renderedSnapshot
-let detailGrid
+let themes
+let imageryBase
 let disposed = false
 let initialFocus
 const cityOutline = new VectorSource()
 const selection = new VectorSource()
+const themeStyle = getComputedStyle(document.documentElement)
+const accent = themeStyle.getPropertyValue('--accent').trim()
+const darkAccent = themeStyle.getPropertyValue('--dark-accent').trim()
+const selectionFill = themeStyle.getPropertyValue('--selection-fill').trim()
 const outlineStyles = [
   new Style({ stroke: new Stroke({ color: '#fffefa', width: 4.5 }) }),
-  new Style({ stroke: new Stroke({ color: '#483583', width: 2 }) })
+  new Style({ stroke: new Stroke({ color: accent, width: 2 }) })
 ]
 const selectedStyle = new Style({
-  stroke: new Stroke({ color: '#342067', width: 2 }),
-  fill: new Fill({ color: '#eee8fb33' }),
-  image: new CircleStyle({ radius: 4, fill: new Fill({ color: '#392a72' }),
+  stroke: new Stroke({ color: darkAccent, width: 2 }),
+  fill: new Fill({ color: selectionFill }),
+  image: new CircleStyle({ radius: 4, fill: new Fill({ color: darkAccent }),
     stroke: new Stroke({ color: '#ffffff', width: 2 }) })
 })
 
@@ -164,97 +158,6 @@ function createWmsSource(layer, onStatus) {
   return source
 }
 
-function drawSnapshot(snapshot) {
-  const context = snapshotCanvas.getContext('2d')
-  const { width, height } = snapshotCanvas
-  context.clearRect(0, 0, width, height)
-  const codes = snapshot.gradeCodes
-  const { rows, columns, bounds } = region
-
-  const [west, south, , north] = bounds
-  const styles = new Map(snapshot.stats.map(stat => [String(stat.code), stat]))
-  const columnsPx = Array.from({ length: columns + 1 }, (_, col) => Math.round(col / columns * width))
-  const rowsPx = Array.from({ length: rows + 1 }, (_, row) => {
-    const [, y] = fromLonLat([west, north - row * (north - south) / rows])
-    return Math.round((extent[3] - y) / (extent[3] - extent[1]) * height)
-  })
-
-  // 动态对比和人工维护沿用同一份快照和耕地掩膜。
-  for (let row = 0; row < rows; row++) {
-    const offset = row * columns
-    let start = 0
-    for (let col = 1; col <= columns; col++) {
-      const code = codes[offset + start]
-      if (col < columns && codes[offset + col] === code) continue
-      const style = styles.get(code)
-      if (style?.mapOpacity) {
-        context.fillStyle = style.color
-        context.globalAlpha = style.mapOpacity
-        context.fillRect(columnsPx[start], rowsPx[row], columnsPx[col] - columnsPx[start], rowsPx[row + 1] - rowsPx[row])
-      }
-      start = col
-    }
-  }
-  context.globalAlpha = 1
-  context.globalCompositeOperation = 'destination-in'
-  context.drawImage(cropMask, 0, 0)
-  context.globalCompositeOperation = 'source-over'
-}
-
-function renderSnapshot(bounds, resolution, pixelRatio, size) {
-  const frame = document.createElement('canvas')
-  frame.width = size[0]
-  frame.height = size[1]
-  const context = frame.getContext('2d')
-  const scale = pixelRatio / resolution
-  if (detailGrid) {
-    drawCroplandDetail(context, bounds, scale, detailGrid, renderedSnapshot)
-  } else {
-    context.drawImage(snapshotCanvas,
-      (extent[0] - bounds[0]) * scale, (bounds[3] - extent[3]) * scale,
-      (extent[2] - extent[0]) * scale, (extent[3] - extent[1]) * scale)
-  }
-  return frame
-}
-
-function updateLayers() {
-  if (!mapReady.value) return
-  const snapshot = props.snapshot
-  const hasGrid = snapshot?.gridKey === region.gridKey && snapshot.gradeCodes?.length === region.rows * region.columns
-  gridError.value = props.showSalinity && Boolean(snapshot) && !hasGrid
-  const crop = props.cropland
-  const detail = hasGrid && crop?.gridKey === snapshot.gridKey && view.getResolution() <= detailResolution ? crop : null
-  const useWms = wmsUrl && props.showSalinity && hasGrid && !snapshot.overrideCount
-    && (props.mode === 'annual' || props.mode === 'observation')
-  const theme = useWms ? (props.mode === 'annual' ? 'ece_' : 'ndvi_') + snapshot.year : ''
-  if (theme !== activeTheme) {
-    activeTheme = theme
-    markService('theme', false)
-    themeLayer.setSource(theme ? createWmsSource(theme, failed => {
-      if (theme === activeTheme) {
-        markService('theme', failed)
-        updateLayers()
-      }
-    }) : null)
-  }
-
-  const showSnapshot = props.showSalinity && hasGrid && (detail !== null || !theme || serviceErrors.value.has('theme'))
-  themeLayer.setVisible(Boolean(theme) && !detail)
-  themeLayer.setOpacity(props.opacity / 100)
-  snapshotLayer.setVisible(showSnapshot)
-  snapshotLayer.setOpacity(props.opacity / 100)
-  localBorder.setVisible(!wmsUrl || serviceErrors.value.has('border'))
-  if (showSnapshot && (renderedSnapshot !== snapshot || detailGrid !== detail)) {
-    if (!detail && drawnSnapshot !== snapshot) {
-      drawSnapshot(snapshot)
-      drawnSnapshot = snapshot
-    }
-    renderedSnapshot = snapshot
-    detailGrid = detail
-    snapshotLayer.getSource().changed()
-  }
-}
-
 function updateFitZoom() {
   const [width, height] = map.getSize()
   const [top, right, bottom, left] = fitPadding()
@@ -273,56 +176,75 @@ function publishViewport() {
   emit('viewport', containsExtent(current, provinceExtent) ? null : transformExtent(current, 'EPSG:3857', 'EPSG:4326'))
   canZoomIn.value = view.getZoom() < view.getMaxZoom() - 1e-6
   canZoomOut.value = view.getZoom() > view.getMinZoom() + 1e-6
-  updateLayers()
+}
+
+function updateImageryBase(info) {
+  if (!imageryBase || !info) return
+  const source = new ImageStatic({ url: info.url, imageExtent: info.extent })
+  source.on('imageloaderror', () => markService('landsat', true))
+  source.on('imageloadend', () => markService('landsat', false))
+  imageryBase.setSource(source)
+}
+
+async function fetchProvince() {
+  const response = await fetch(provinceUrl)
+  if (!response.ok) throw new Error('省界加载失败')
+  return response.json()
 }
 
 onMounted(async () => {
+  let boundary
   try {
     cropMask.src = maskUrl
-    await cropMask.decode()
+    const [loadedBoundary] = await Promise.all([fetchProvince(), cropMask.decode()])
+    boundary = loadedBoundary
   } catch {
-    if (!disposed) mapError.value = '无法载入耕地覆盖图，请刷新页面重试。'
+    if (!disposed) mapError.value = '无法载入省界或耕地覆盖图，请刷新页面重试。'
     return
   }
   if (disposed) return
 
-  snapshotCanvas = document.createElement('canvas')
-  snapshotCanvas.width = cropMask.naturalWidth
-  snapshotCanvas.height = cropMask.naturalHeight
   const border = new VectorSource({
-    features: new GeoJSON().readFeatures(region.border, { featureProjection: 'EPSG:3857' })
+    features: new GeoJSON().readFeatures(boundary, { featureProjection: 'EPSG:3857' })
   })
   provinceExtent = border.getExtent()
-  localBorder = new VectorLayer({
-    source: border,
-    style: new Style({ stroke: new Stroke({ color: '#24483ed9', width: 1.35 }) })
-  })
-  snapshotLayer = new ImageLayer({
-    extent,
-    source: new ImageCanvasSource({ canvasFunction: renderSnapshot, projection: 'EPSG:3857', ratio: 1, interpolate: false })
-  })
-  themeLayer = new ImageLayer({ extent, visible: false })
+  const province = new VectorLayer({ source: border, zIndex: 20,
+    style: new Style({ stroke: new Stroke({ color: '#24483ed9', width: 1.35 }) }) })
+  themes = createThematicLayers({ extent, region, mask: cropMask, getGrid: () => props.cropland,
+    getOpacity: () => props.opacity / 100, createWms: (name, onStatus) => wmsUrl ? createWmsSource(name, onStatus) : null,
+    onCommit: presentation => emit('present', presentation), onServiceError: failed => markService('theme', failed) })
   const layers = [new ImageLayer({ extent, source: new ImageStatic({ url: coverUrl, imageExtent: extent }) })]
   if (wmsUrl) {
     layers.push(new ImageLayer({ extent, source: createWmsSource('land_cover', failed => markService('base', failed)) }))
   }
+  imageryBase = new ImageLayer()
+  updateImageryBase(props.landsatBase)
+  layers.push(imageryBase)
   // 省内地表影像沿真实省界裁切，省外露出连续的区域底图。
-  const rings = border.getFeatures()[0].getGeometry().getCoordinates()
-  for (const layer of layers) {
+  const geometry = border.getFeatures()[0].getGeometry()
+  const coordinates = geometry.getCoordinates()
+  const rings = geometry.getType() === 'MultiPolygon' ? coordinates.flat() : coordinates
+  for (const layer of [...layers, ...themes.layers]) {
+    let previousTransform
+    let path
     layer.on('prerender', event => {
       const ctx = event.context
-      ctx.save()
-      ctx.beginPath()
-      for (const ring of rings) {
-        ring.forEach((coordinate, index) => {
-          const pixel = apply(event.frameState.coordinateToPixelTransform, coordinate.slice())
-          const [x, y] = getRenderPixel(event, pixel)
-          if (index === 0) ctx.moveTo(x, y)
-          else ctx.lineTo(x, y)
-        })
-        ctx.closePath()
+      const transform = multiply(event.inversePixelTransform.slice(), event.frameState.coordinateToPixelTransform)
+      // 渐变期间重复使用同一视野的路径，只在画布或视野改变时重算。
+      if (!previousTransform || transform.some((value, i) => value !== previousTransform[i])) {
+        previousTransform = transform
+        path = new Path2D()
+        for (const ring of rings) {
+          ring.forEach((coordinate, index) => {
+            const [x, y] = apply(transform, [coordinate[0], coordinate[1]])
+            if (index === 0) path.moveTo(x, y)
+            else path.lineTo(x, y)
+          })
+          path.closePath()
+        }
       }
-      ctx.clip('evenodd')
+      ctx.save()
+      ctx.clip(path, 'evenodd')
     })
     layer.on('postrender', event => event.context.restore())
   }
@@ -330,15 +252,8 @@ onMounted(async () => {
     source: new VectorSource({ url: import.meta.env.BASE_URL + 'spatial/regional-basemap.geojson', format: new GeoJSON() }),
     style: new Style({ fill: new Fill({ color: '#ebeade' }), stroke: new Stroke({ color: '#abae9e', width: 0.8 }) })
   }))
-  layers.push(themeLayer, snapshotLayer, localBorder)
-  if (wmsUrl) {
-    layers.push(new ImageLayer({ source: createWmsSource('province', failed => {
-      markService('border', failed)
-      updateLayers()
-    }) }))
-  }
-  layers.push(new VectorLayer({ source: cityOutline, style: outlineStyles }),
-    new VectorLayer({ source: selection, style: selectedStyle }))
+  layers.push(...themes.layers, province, new VectorLayer({ source: cityOutline, style: outlineStyles, zIndex: 21 }),
+    new VectorLayer({ source: selection, style: selectedStyle, zIndex: 22 }))
 
   view = new View({
     center: fromLonLat([118.8, 36.5]), zoom: 7, maxZoom: 14, enableRotation: false,
@@ -375,16 +290,20 @@ onMounted(async () => {
   updateCity()
   updateSelection()
   if (initialFocus) focusCoordinate(initialFocus)
-  updateLayers()
+  themes.show(props.presentation)
 })
 
-watch([() => props.snapshot, () => props.cropland, () => props.showSalinity, () => props.mode, () => props.opacity], updateLayers)
+watch(() => props.landsatBase, updateImageryBase)
+watch(() => props.presentation, presentation => themes?.show(presentation))
+watch(() => props.cropland, () => themes?.updateDetails())
+watch(() => props.opacity, () => themes?.updateOpacity())
 watch(() => props.city, updateCity)
 watch(() => props.selectedCell, updateSelection)
 
 onUnmounted(() => {
   disposed = true
   observer?.disconnect()
+  themes?.dispose()
   map?.dispose()
 })
 
@@ -403,8 +322,8 @@ function zoom(delta) {
       <button type="button" aria-label="缩小地图" title="缩小地图" :disabled="!canZoomOut" @click="zoom(-0.75)">−</button>
       <button type="button" aria-label="重置地图视野" title="重置地图视野" @click="resetView">⌖</button>
     </div>
-    <div v-if="gridError || serviceErrors.size" class="map-fetch-status" role="status">
-      {{ gridError ? '地图资源与数据库网格不匹配，请检查数据版本。' : 'GeoServer 图层暂时无法加载，正在显示本地地图。' }}
+    <div v-if="serviceErrors.size" class="map-fetch-status" role="status">
+      {{ serviceErrors.has('landsat') ? 'Landsat 影像暂时无法加载，正在显示备用底图。' : 'GeoServer 图层暂时无法加载，正在显示本地地图。' }}
     </div>
     <div v-if="!mapReady" class="map-status" role="status">{{ mapError || '正在读取样区地图…' }}</div>
   </div>

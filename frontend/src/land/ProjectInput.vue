@@ -1,0 +1,143 @@
+<script setup>
+import { ref, shallowRef, computed, watch } from 'vue'
+import {readTif,demo,years,sampleName} from './raster'
+import {palette,classifyGrid,percent} from './analysis'
+import MapSheet from './MapSheet.vue'
+const emit=defineEmits(['apply','close'])
+const raw=ref(false),name=ref('我的研究区'),files=ref([]),input=ref(),loaded=shallowRef([]),error=ref(''),busy=ref(false)
+const classes=ref([]),samples=ref([]),current=ref(0),label=ref(0),test=ref(false),validation=ref(''),prepared=shallowRef(null)
+const ready=computed(()=>loaded.value.length>0)
+const sampleSet=computed(()=>samples.value.filter(s=>s.year===current.value).map(s=>({...s,color:classes.value[s.id]?.color})))
+function clear(){
+ loaded.value=[];files.value=[];samples.value=[];current.value=0;label.value=0;classes.value=[];error.value=''
+ if(input.value)input.value.value=''
+}
+watch(raw,clear)
+watch([classes,samples,name],()=>{prepared.value=null;validation.value=''}, {deep:true})
+function choose(e){
+ const list=Array.from(e.target.files)
+ clear()
+ files.value=list.map((file,i)=>({file,year:Number(file.name.match(/(?:19|20)\d{2}/)?.[0]||2000+i)}))
+}
+function add(code=classes.value.length+1,title='类别 '+code){
+ classes.value.push({code,name:title,color:palette[classes.value.length%palette.length],mapping:String(code)})
+}
+function template(type){
+ const names=type?['无盐渍化','微度','轻度','中度','重度']:['耕地','林地','草地','水域','建设用地','未利用地']
+ classes.value=[];samples.value=[];label.value=0
+ names.forEach((v,i)=>add(i+1,v))
+}
+async function read(){
+ error.value='';busy.value=true
+ try{
+   const dates=files.value.map(f=>f.year)
+   if(dates.length<2||new Set(dates).size!==dates.length||dates.some(y=>!Number.isInteger(y)||y<1||y>9999))throw Error('请至少选择两期影像并填写不同的整数年份。')
+   const frames=[],values=new Set()
+   for(const {file,year} of [...files.value].sort((a,b)=>a.year-b.year)){
+     const frame=await readTif(await file.arrayBuffer(),frames[0]?.grid,raw.value)
+     if(frame.grid.w*frame.grid.h*files.value.length*frame.grid.bands>90000000)throw Error('总像元过多，请减少期数或裁剪区域。')
+     if(!raw.value)for(const v of frame.values){
+       if(Number.isFinite(v))values.add(v)
+       if(values.size>256)throw Error('类别超过 256 个，请先重分类。')
+     }
+     frames.push({...frame,year})
+   }
+   if(!raw.value&&!values.size)throw Error('找不到有效像元。')
+   classes.value=[]
+   if(raw.value){add(1,'耕地');add(2,'水域')}
+   else [...values].sort((a,b)=>a-b).forEach(v=>add(v))
+   loaded.value=frames
+ }catch(e){error.value=e.message}
+ finally{busy.value=false}
+}
+function mark(k){
+ if(!classes.value[label.value]||!loaded.value[current.value].valid[k])return
+ const idx=samples.value.findIndex(s=>s.year===current.value&&s.k===k)
+ if(idx>=0)samples.value.splice(idx,1)
+ else samples.value.push({k,year:current.value,id:label.value,test:test.value})
+}
+const preview=computed(()=>{
+ if(!raw.value||!ready.value)return null
+ const {valid,layers}=loaded.value[current.value]
+ const rgb=new Uint32Array(valid.length)
+ // 预览按前三个波段独立拉伸，训练使用原始数值。
+ for(let j=0;j<3;j++){
+  const band=layers[Math.min(j,layers.length-1)]
+  let min=Infinity,max=-Infinity
+  for(let k=0;k<valid.length;k++)if(valid[k]){min=Math.min(min,band[k]);max=Math.max(max,band[k])}
+  for(let k=0;k<valid.length;k++)if(valid[k])rgb[k]|=0xff000000|Math.round(255*(band[k]-min)/(max-min||1))<<(j*8)
+ }
+ return rgb
+})
+// 各期独立计算类别均值。验证点不参与训练。
+function predict({layers,valid,year},idx,reports){
+ const points=samples.value.filter(s=>s.year===idx)
+ const centers=classes.value.map((c,i)=>{
+   const train=points.filter(s=>!s.test&&s.id===i)
+   if(!train.length)throw Error(year+' 年还需选取「'+c.name+'」训练点。')
+   return layers.map(band=>train.reduce((sum,s)=>sum+band[s.k],0)/train.length)
+ })
+ const data=new Int32Array(valid.length).fill(-1)
+ for(let k=0;k<data.length;k++)if(valid[k]){
+   let best=Infinity
+   for(let i=0;i<centers.length;i++){
+    let d=0
+    for(let j=0;j<layers.length;j++)d+=(layers[j][k]-centers[i][j])**2
+    if(d<best){data[k]=i;best=d}
+   }
+ }
+ const check=points.filter(s=>s.test)
+ reports.push(year+' 年 '+(check.length?'验证点 '+check.length+' 个，总体精度 '+percent(check.filter(s=>data[s.k]===s.id).length,check.length):'未设验证点'))
+ return data
+}
+async function prepare(){
+ error.value='';busy.value=true
+ try{
+  const dict=classes.value.map(c=>({code:c.code,name:c.name.trim(),color:c.color,values:raw.value?[]:c.mapping.split(/[,，\s]+/).filter(Boolean).map(Number)}))
+  const keys=dict.flatMap(c=>c.values)
+  if(!dict.length||!name.value.trim()||dict.some(c=>!Number.isSafeInteger(c.code)||!c.name||!raw.value&&!c.values.length)||new Set(dict.map(c=>c.name)).size!==dict.length||new Set(dict.map(c=>c.code)).size!==dict.length) throw Error('请填写研究区、唯一的类别名称和整数编码。')
+  if(keys.some(k=>!Number.isSafeInteger(k))||new Set(keys).size!==keys.length)throw Error('原值必须为不重复的整数。')
+  if(raw.value&&dict.length<2)throw Error('请至少设置两个训练类别。')
+  const reports=[],frames=new Map()
+  await new Promise(resolve=>setTimeout(resolve,20))
+  loaded.value.forEach((f,i)=>frames.set(f.year,raw.value?predict(f,i,reports):classifyGrid(f.values,dict)))
+  prepared.value={classes:dict,name:name.value.trim(),grid:loaded.value[0].grid,years:[...frames.keys()],source:raw.value?'最小距离分类':'本地分类图',load:y=>frames.get(y)}
+  validation.value=reports.join('　')
+  if(!raw.value)apply()
+ }catch(e){error.value=e.message}
+ finally{busy.value=false}
+}
+function apply(){emit('apply',prepared.value);clear()}
+</script>
+<template>
+<div class="project-dialog">
+<div class="split"><h2>数据与分类</h2><button @click="emit('close')">关闭 ×</button></div>
+<div class="split"><nav><button :aria-pressed="!raw" @click="raw=false">导入分类成果</button><button :aria-pressed="raw" @click="raw=true">影像监督分类</button></nav>
+<button v-if="years.length" @click="emit('apply',demo());clear()">载入{{sampleName}}示例</button></div>
+<p>选择两期或以上、投影和网格一致的{{raw?'影像':'单波段整数'}} GeoTIFF，坐标单位为米。建议使用等面积投影，文件仅在本机处理。单期最多 1600 万像元。切换项目或刷新后不保留导入结果。</p>
+<label>研究区　<input v-model="name" maxlength="40"></label>
+<template v-if="!ready">
+<input ref="input" type="file" multiple accept=".tif,.tiff" @change="choose">
+<div class="file-set"><label v-for="f in files" :key="f.file.name"><input type="number" v-model.number="f.year"> {{f.file.name}}</label></div>
+<button class="primary" :disabled="busy||!files.length" @click="read">{{busy?'读取中…':'读取影像'}}</button>
+</template>
+<template v-else>
+<button @click="clear">重新选文件</button>
+<div class="split"><b>分类字典</b><div><button @click="template(false)">六类用地</button> <button @click="template(true)">盐渍化五级</button> <button @click="add()">＋ 类别</button></div></div>
+<p>依次填写颜色、编码、名称{{raw?'。更换模板会清空标注。':'和对应栅格原值，多个原值以逗号分隔。'}}</p>
+<div class="class-set">
+<div v-for="(c,i) in classes" :key="i"><input type="color" aria-label="颜色" v-model="c.color"><input type="number" aria-label="编码" v-model.number="c.code"><input aria-label="类别名称" maxlength="30" v-model="c.name"><input v-if="!raw" aria-label="原始值" v-model="c.mapping"><button @click="classes.splice(i,1);samples=[];label=0">移除</button></div>
+</div>
+<template v-if="raw">
+<div class="split"><select v-model="current" aria-label="标注年份"><option v-for="(f,i) in loaded" :value="i" :key="i">{{f.year}} 年</option></select>
+<select v-model="label" aria-label="标注地类"><option v-for="(c,i) in classes" :value="i" :key="i">{{c.name}}</option></select>
+<select v-model="test" aria-label="样本类型"><option :value="false">训练点</option><option :value="true">验证点</option></select><button @click="samples.pop()">撤销上一点</button></div>
+<p>点击像元添加或移除样本。每期每类至少一个训练点，建议分散选多个。圆点训练、方点验证。预览使用前 3 波段，分类使用全部波段，请先统一波段量纲。</p>
+<MapSheet :grid="loaded[current].grid" :pixels="preview" :samples="sampleSet" @pick="mark"/>
+<p>{{loaded[current].year}} 年　{{sampleSet.length}} 个样本　{{validation}}</p>
+</template>
+<button class="primary" :disabled="busy" @click="prepared?apply():prepare()">{{busy?'计算中…':raw&&!prepared?'运行最小距离分类':'生成图谱'}}</button>
+</template>
+<p v-if="error" role="alert">{{error}}</p>
+</div>
+</template>

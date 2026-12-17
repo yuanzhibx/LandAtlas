@@ -17,7 +17,8 @@ BOUNDS = (114.5, 34.1, 123.0, 38.65)
 STEP = 1 / 120
 COLS = round((BOUNDS[2] - BOUNDS[0]) / STEP)
 ROWS = round((BOUNDS[3] - BOUNDS[1]) / STEP)
-GRID_KEY = "shandong-30as-v1"
+GRID_KEY = "shandong-30as-v2"
+DATABASE = "salinity_shandong_v2"
 THRESHOLDS = (2000, 4000, 8000, 16000)
 COVER_TILES = ("N33E114", "N33E117", "N33E120", "N36E114", "N36E117", "N36E120")
 VISUAL_SUBCELLS = 4
@@ -103,7 +104,7 @@ def cropland_in_province(mosaic, province, viewport_path):
     return areas, coverage
 
 
-def write_map(mosaic, coverage, areas, province, assets):
+def write_map(mosaic, coverage, areas, assets):
     west, south, east, north = BOUNDS
     width = 3072
     mercator = lambda lat: math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
@@ -149,7 +150,7 @@ def write_map(mosaic, coverage, areas, province, assets):
     png = gdal.GetDriverByName("PNG")
     png.CreateCopy(str(assets / "shandong-cover.png"), rgb)
     png.CreateCopy(str(assets / "shandong-cropland-mask.png"), mask)
-    descriptor = {"gridKey": GRID_KEY, "bounds": BOUNDS, "columns": COLS, "rows": ROWS, "border": province}
+    descriptor = {"gridKey": GRID_KEY, "bounds": BOUNDS, "columns": COLS, "rows": ROWS}
     (assets / "shandong-grid.json").write_text(json.dumps(descriptor, ensure_ascii=False, separators=(",", ":")),
                                                encoding="utf-8")
     print(f"地图显示层 {width}×{height}，保留小斑块补点 {adjusted} 个", flush=True)
@@ -173,7 +174,7 @@ def write_database(areas, rasters, path):
     with path.open("wb") as target, gzip.GzipFile(filename="", fileobj=target, mode="wb", compresslevel=6, mtime=0) as zip_stream:
         with io.TextIOWrapper(zip_stream, encoding="utf-8") as sql:
             sql.write("-- 山东全省 2015–2024 年真实遥感派生数据。首次初始化时导入。\n"
-                      "USE salinity_shandong;\nSTART TRANSACTION;\n")
+                      f"USE {DATABASE};\nSTART TRANSACTION;\n")
             sql.write(f"INSERT INTO region_grid VALUES (1, '{GRID_KEY}', {COLS}, {ROWS});\n\n")
             write_rows(sql, "spatial_unit (unit_id, grid_index, area_ha)", [
                 f"('{unit_id}', {row * COLS + col}, {areas[row, col]:.4f})" for unit_id, row, col in units
@@ -224,7 +225,6 @@ def main():
     print(f"WorldCover 采样间隔 {source_resolutions[0] * 3600:.3f} 弧秒", flush=True)
     mosaic = gdal.BuildVRT("", files, strict=True)
     province = ogr.Open(str(args.province))
-    shape = json.loads(args.province.read_text(encoding="utf-8"))
     layer = province.GetLayer(0)
     if layer.GetFeatureCount() != 1:
         raise ValueError("省界须为单个山东省要素")
@@ -238,7 +238,7 @@ def main():
     database.mkdir(parents=True, exist_ok=True)
     areas, coverage = cropland_in_province(mosaic, province, args.output / "frontend/public/spatial/cropland.bin.gz")
     print(f"识别到正面积耕地网格 {np.count_nonzero(areas)}", flush=True)
-    write_map(mosaic, coverage, areas, shape, assets)
+    write_map(mosaic, coverage, areas, assets)
     if not args.map_only:
         write_database(areas, rasters, database / "02-seed.sql.gz")
 

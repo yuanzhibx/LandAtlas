@@ -1,6 +1,6 @@
-CREATE DATABASE IF NOT EXISTS salinity_shandong
+CREATE DATABASE IF NOT EXISTS salinity_shandong_v2
   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-USE salinity_shandong;
+USE salinity_shandong_v2;
 
 CREATE TABLE IF NOT EXISTS region_grid (
     region_id TINYINT PRIMARY KEY,

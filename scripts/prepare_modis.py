@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from osgeo import gdal
 
+from download_modis import province_window
 from prepare_remote_data import BOUNDS, COLS, ROWS, GRID_KEY, YEARS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +43,7 @@ def process(item, data, assets, areas):
     year = item['year']
     sensors = {key: gdal.Open(str(data/'modis'/str(year)/(key+'.tif'))) for key in item['assets']}
     reference = sensors['sur_refl_b01']
+    province_window(reference, padding=0, boundary=data/'shandong.geojson')
     for raster in sensors.values():
         if (raster.GetGeoTransform() != reference.GetGeoTransform() or
                 (raster.RasterXSize, raster.RasterYSize) != (reference.RasterXSize, reference.RasterYSize) or

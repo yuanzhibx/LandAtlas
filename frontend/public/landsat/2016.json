@@ -1,0 +1,42 @@
+{
+  "year": 2016,
+  "extent": [
+    13190218,
+    4480998,
+    13219212,
+    4511854
+  ],
+  "shape": [
+    812,
+    763
+  ],
+  "trueColor": "pilot-rgb-2016.webp",
+  "index": "pilot-si-2016.webp",
+  "values": "pilot-si-2016.bin.gz",
+  "scenes": [
+    {
+      "id": "LC08_L2SP_121034_20160303_02_T1",
+      "date": "2016-03-03",
+      "pixels": 618730
+    },
+    {
+      "id": "LC08_L2SP_121034_20160319_02_T1",
+      "date": "2016-03-19",
+      "pixels": 487
+    },
+    {
+      "id": "LC08_L2SP_121034_20160420_02_T1",
+      "date": "2016-04-20",
+      "pixels": 4
+    }
+  ],
+  "failed": [],
+  "counts": [
+    3349,
+    231641,
+    36786,
+    153
+  ],
+  "croplandPixels": 278569,
+  "clearPixels": 619221
+}

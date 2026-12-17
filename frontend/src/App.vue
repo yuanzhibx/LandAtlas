@@ -1,9 +1,10 @@
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
+import { defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import { YEARS, publicAtlas } from './api'
 import MapQuery from './MapQuery.vue'
 import RecordManager from './RecordManager.vue'
 
+const LandAtlas = import.meta.env.MODE === 'pages' ? null : defineAsyncComponent(() => import('./land/LandAtlas.vue'))
 const lastYear = YEARS.at(-1)
 
 function readNavigation() {
@@ -14,7 +15,7 @@ function readNavigation() {
   }
   const mapYear = readYear('year', lastYear)
   return {
-    page: !publicAtlas && url.hash === '#manage' ? 'manage' : 'map',
+    page: !publicAtlas && url.hash === '#land' ? 'land' : !publicAtlas && url.hash === '#manage' ? 'manage' : 'map',
     mapYear,
     unit: url.searchParams.get('unit') || '',
     managementYear: readYear('manageYear', mapYear)
@@ -62,6 +63,8 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <LandAtlas v-if="navigation.page === 'land'" :back="pageLink('map')" />
+  <template v-else>
   <header class="site-header" :class="{ 'map-header': navigation.page === 'map' }">
     <div class="shell masthead">
       <a class="brand" :href="pageLink('map')" aria-label="耕地盐渍化图集，返回地图查询">
@@ -69,6 +72,7 @@ onUnmounted(() => {
         <span>耕地盐渍化图集</span>
       </a>
       <nav aria-label="主导航">
+        <a v-if="!publicAtlas" :href="pageLink('land')">土地图谱</a>
         <a v-if="publicAtlas" href="/">个人主页</a>
         <a v-if="navigation.page === 'manage'" :href="pageLink('map')">返回地图</a>
         <a v-if="!publicAtlas" :href="pageLink('manage')" :aria-current="navigation.page === 'manage' ? 'page' : undefined">数据管理</a>
@@ -85,23 +89,23 @@ onUnmounted(() => {
       </div>
       <p class="heading-note">历史范围 <strong>2015–2024</strong></p>
     </div>
-    <MapQuery v-if="navigation.page === 'map'" :unit="navigation.unit" @manage="openUnit('manage', $event, navigation.mapYear)" :year="navigation.mapYear" @update:year="setYear('year', $event)" />
+    <MapQuery v-if="navigation.page === 'map'" :unit="navigation.unit" @manage="(unit, year) => openUnit('manage', unit, year)" :year="navigation.mapYear" @update:year="setYear('year', $event)" />
     <RecordManager v-else :unit="navigation.unit" @locate="openUnit('map', $event, navigation.managementYear)" :year="navigation.managementYear" @update:year="setYear('manageYear', $event)" />
     <component :is="navigation.page === 'map' ? 'details' : 'footer'" class="site-footer">
       <summary v-if="navigation.page === 'map'">数据来源</summary>
       <span>《软件开发与应用》课程项目</span>
       <span class="data-credits">
         区域底图 <a href="https://www.naturalearthdata.com/">Natural Earth 1:10m</a> ·
+        真彩色底图 <a href="https://developers.google.com/earth-engine/datasets/catalog/LANDSAT_LC08_C02_T1_L2">USGS Landsat 8</a> ·
         盐渍化 <a href="https://doi.org/10.5281/zenodo.16430116">Wang 等 ECe 产品</a>
         <span aria-hidden="true">·</span>
         耕地 <a href="https://doi.org/10.5281/zenodo.7254221">ESA WorldCover 2021</a>
         <span aria-hidden="true">·</span>
         卫星观测 <a href="https://doi.org/10.5067/MODIS/MOD09A1.061">NASA Terra / MODIS</a>
         <span aria-hidden="true">·</span>
-        省界 <a href="https://www.geoboundaries.org/">geoBoundaries</a>
-        <span aria-hidden="true">·</span>
-        市界 <a href="https://doi.org/10.5281/zenodo.22179207">Cheng 等 CTAmap（2021 年初）</a>
+        省界和市界 <a href="https://doi.org/10.5281/zenodo.22179207">Cheng 等 CTAmap（2021 年初）</a>
       </span>
     </component>
   </main>
+  </template>
 </template>
