@@ -1,0 +1,271 @@
+fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  margin: 0;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.bar strong {
+  color: var(--navy);
+}
+.bar button {
+  background: var(--tint);
+}
+.bar .primary {
+  background: var(--sea);
+}
+.bar label,
+.bar small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.bar input[type='number'] {
+  width: 88px;
+}
+.bar input[type='color'] {
+  padding: 2px;
+  width: 36px;
+  height: 34px;
+}
+.wide {
+  width: 100%;
+  margin: 10px 0;
+}
+.project-dialog summary {
+  font-size: 13px;
+  margin: 8px 0;
+  justify-content: flex-start;
+  color: var(--sea);
+  font-weight: 550;
+}
+.project-dialog summary:before {
+  content: '＋';
+}
+.project-dialog details[open] summary:before {
+  content: '−';
+}
+.project-dialog .bar,
+.lab .bar {
+  font-size: 13px;
+}
+.project-dialog .bar select {
+  max-width: 100%;
+}
+.project-dialog.editing {
+  max-width: 100%;
+}
+.welcome:has(.editing) .cover {
+  display: none;
+}
+.welcome .project-dialog.editing,
+.land-dialog:has(.editing) {
+  width: min(920px, 96vw);
+}
+.project-dialog.editing .geo-board {
+  height: clamp(280px, 44vh, 600px);
+}
+.welcome .project-dialog .submit .primary {
+  flex: 1;
+}
+.project-dialog .warning,
+.report .warning {
+  background: #fff7e8;
+  color: #87570c;
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+.report {
+  padding: 0 0 10px;
+  border-block: 1px solid var(--line);
+}
+.research-open {
+  font-size: 13px;
+  padding: 7px 6px;
+  gap: 0;
+}
+.land-top .research-open:hover {
+  color: var(--mint);
+  background: #ffffff15;
+}
+.lab {
+  width: min(980px, 95vw);
+  padding: 24px 28px;
+}
+.lab h3 {
+  margin: 24px 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--navy);
+}
+.lab .tabs {
+  display: flex;
+  gap: 0;
+  flex-wrap: wrap;
+}
+.lab .tabs button {
+  flex: 1;
+  min-width: 3em;
+  padding: 8px 5px;
+}
+.lab [role='alert'] {
+  color: #a74e18;
+}
+.zone-menu {
+  position: absolute;
+  left: 22px;
+  top: 112px;
+  max-width: 48%;
+  background: #fffffff5;
+  box-shadow: var(--lift);
+  color: var(--sea);
+  font-weight: 600;
+}
+.stats {
+  background: var(--tint);
+  padding: 14px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.stats strong {
+  font: 600 20px var(--numbers);
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.process-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 245px;
+  gap: 12px;
+}
+.process-grid .geo-board {
+  height: 360px;
+  border-radius: 10px;
+}
+.legend-scroll,
+.style-list {
+  max-height: 360px;
+  overflow: auto;
+}
+.swatch {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  gap: 7px;
+  padding: 7px 3px;
+  border-bottom: 1px solid var(--line);
+}
+.swatch strong {
+  margin-left: auto;
+}
+.swatch i,
+.path-row i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 4px;
+}
+.path-row {
+  cursor: pointer;
+}
+.path-row:hover,
+.path-row.picked {
+  background: var(--tint);
+}
+.lab .sheet-scroll {
+  max-height: 42vh;
+}
+.style-list .bar {
+  margin: 5px 0;
+}
+.style-list input:not([type='color']) {
+  flex: 1;
+  min-width: 90px;
+}
+.lab .bar > input {
+  max-width: 100%;
+}
+.lab .bar button:disabled {
+  cursor: default;
+}
+@media (max-width: 980px) {
+  .zone-menu {
+    top: 88px;
+    left: 12px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 660px) {
+  .lab {
+    padding: 16px 12px;
+  }
+  .process-grid {
+    grid-template-columns: 1fr;
+  }
+  .legend-scroll {
+    max-height: 170px;
+  }
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .stats strong {
+    font-size: 16px;
+  }
+  .style-list .bar {
+    gap: 4px;
+  }
+  .style-list button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .land-top .actions {
+    gap: 4px;
+  }
+  .research-open {
+    padding: 6px 4px;
+    font-size: 12px;
+  }
+  .project-dialog .bar {
+    gap: 5px;
+  }
+  .bar button {
+    padding: 7px;
+  }
+  .bar .primary {
+    padding: 9px;
+  }
+  .project-dialog .class-set input {
+    padding: 5px;
+  }
+  .project-dialog .class-set input[type='number'] {
+    max-width: 52px;
+  }
+}
+@media (max-width: 395px) {
+  .land-top:has(.actions) .brand {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .actions .import svg,
+  .export summary svg {
+    display: none;
+  }
+  .land-top .actions .import,
+  .export summary {
+    padding-inline: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

@@ -1,70 +1,108 @@
 <script setup>
-import { ref, shallowRef, computed, watch } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, nextTick } from 'vue'
 import { readTif, demo, years, sampleName } from './raster'
 import { openClcd } from './clcd.js'
-import { palette, classifyGrid, percent } from './analysis'
+import { palette, classifyGrid } from './analysis'
+import { rgba } from './colors'
+import { checkSamples, polygonCells, algorithms, classify } from './training'
+import { storage, plain, downloadProject, unpack, sameGrid, jsonFile } from './archive'
 import MapSheet from './MapSheet.vue'
+import { example } from './example.js'
+import Report from './Report.vue'
 import AtlasIcon from './AtlasIcon.vue'
-
-defineProps({ closable: Boolean })
-const over = ref(false)
+const props = defineProps({ closable: Boolean, active: Object })
 const emit = defineEmits(['apply', 'close'])
-const clcd = ref(false)
 const raw = ref(false),
+  clcd = ref(false),
   name = ref('我的研究区'),
+  source = ref(''),
   files = ref([]),
-  input = ref(),
   loaded = shallowRef([]),
+  input = ref(),
   error = ref(''),
-  busy = ref(false)
+  busy = ref(false),
+  progress = ref(''),
+  over = ref(false)
 const classes = ref([]),
-  samples = ref([]),
+  samples = shallowRef([]),
   current = ref(0),
   label = ref(0),
   test = ref(false),
-  validation = ref(''),
-  prepared = shallowRef(null)
+  algorithm = ref('nearest'),
+  rgb = ref([0, 1, 2]),
+  prepared = shallowRef(),
+  showResult = ref(false)
+const vertices = ref([]),
+  tool = ref('point'),
+  undo = new Map(),
+  redo = new Map()
+const saved = ref(''),
+  draft = ref(false),
+  previous = ref(false),
+  page = ref(0),
+  archive = ref(),
+  templateFile = ref(),
+  sampleFile = ref(),
+  settings = ref(null)
 const ready = computed(() => loaded.value.length > 0)
-const sampleSet = computed(() =>
-  samples.value
-    .filter((s) => s.year === current.value)
-    .map((s) => ({ ...s, color: classes.value[s.id]?.color })),
+const frame = computed(() => loaded.value[current.value])
+const points = computed(() => samples.value.filter((s) => s.year === frame.value?.year))
+const sampleSet = computed(() => {
+  const colors = new Map(classes.value.map((c) => [c.code, c.color]))
+  return points.value.map((s) => ({ ...s, color: colors.get(s.code) }))
+})
+const counts = computed(() =>
+  classes.value.map((c) => {
+    const train = points.value.filter((s) => s.code === c.code && !s.test)
+    return {
+      name: c.name,
+      train: train.length,
+      test: points.value.filter((s) => s.code === c.code && s.test).length,
+      spread: new Set(
+        train.map(
+          ({ k }) =>
+            Math.floor(((k % frame.value.grid.w) * 3) / frame.value.grid.w) +
+            3 * Math.floor((Math.floor(k / frame.value.grid.w) * 3) / frame.value.grid.h),
+        ),
+      ).size,
+    }
+  }),
 )
 function clear() {
   prepared.value = null
-  validation.value = ''
   loaded.value = []
   files.value = []
   samples.value = []
   current.value = 0
-  test.value = false
   label.value = 0
+  test.value = false
   classes.value = []
+  vertices.value = []
+  undo.clear()
+  redo.clear()
   error.value = ''
+  page.value = 0
+  settings.value = null
+  showResult.value = false
   if (input.value) input.value.value = ''
 }
-watch(raw, () => {
-  clcd.value = false
+function reset(type) {
+  if (type === raw.value && !ready.value) return
+  if (samples.value.length && !confirm('当前标注将离开编辑区，建议先下载项目。继续吗？')) return
   clear()
-})
-watch(
-  [classes, samples, name],
-  () => {
-    prepared.value = null
-    validation.value = ''
-  },
-  { deep: true },
-)
-function choose(selection) {
+  raw.value = type
+  clcd.value = false
+}
+function choose(selected) {
+  const list = Array.from(selected)
   over.value = false
-  if (busy.value || !selection.length) return
-  const list = Array.from(selection)
-  if (list.some((file) => !/\.tiff?$/i.test(file.name))) {
-    error.value = '请选择 .tif 或 .tiff 格式的影像。'
+  if (busy.value || !list.length) return
+  if ([...list].some((f) => !/[.]tiff?$/i.test(f.name))) {
+    error.value = '请选择 GeoTIFF 文件。'
     return
   }
   clear()
-  files.value = list.map((file, i) => ({
+  files.value = [...list].map((file, i) => ({
     file,
     year: Number(file.name.match(/(?:19|20)\d{2}/)?.[0] || 2000 + i),
   }))
@@ -76,24 +114,77 @@ function add(code, title, color = palette[classes.value.length % palette.length]
   }
   classes.value.push({ code, name: title ?? '类别 ' + code, color, mapping: String(code) })
 }
-function removeClass(index) {
-  classes.value.splice(index, 1)
-  samples.value = []
+function remove(i) {
+  const code = classes.value[i].code,
+    remain = samples.value.filter((s) => s.code !== code)
+  if (
+    remain.length !== samples.value.length &&
+    !confirm('移除该类别及其 ' + (samples.value.length - remain.length) + ' 个样本？其他类别标注将保留。')
+  )
+    return
+  if (remain.length !== samples.value.length) samples.value = remain
+  // 保留其他类的撤销历史，避免重做时还原已经移除的编码。
+  for (const stack of [undo, redo])
+    for (const [y, records] of stack)
+      stack.set(
+        y,
+        records.map((record) => record.filter((s) => s.code !== code)),
+      )
+  classes.value.splice(i, 1)
   label.value = 0
+  page.value = 0
 }
-function openSample() {
-  emit('apply', demo())
-  clear()
-}
-function template() {
-  const names = ['耕地', '林地', '草地', '水域', '建设用地', '未利用地']
-  classes.value = []
-  samples.value = []
+function setClasses(dict) {
+  if (
+    !Array.isArray(dict) ||
+    !dict.length ||
+    dict.length > 256 ||
+    dict.some(
+      (c) => !Number.isSafeInteger(c.code) || typeof c.name !== 'string' || !/^#[0-9a-f]{6}$/i.test(c.color),
+    ) ||
+    new Set(dict.map((c) => c.code)).size !== dict.length
+  )
+    throw Error('分类模板需包含唯一整数编码、名称和颜色。')
+  if (samples.value.length && !confirm('应用模板会清空当前样本。确认已经保存标注并继续？')) return
+  classes.value = dict.map((c) => ({
+    name: c.name,
+    color: c.color,
+    code: c.code,
+    mapping: String(c.mapping ?? c.code),
+  }))
   label.value = 0
+  samples.value = []
+  undo.clear()
+  redo.clear()
+}
+function six() {
   const colors = ['#e4b746', '#287657', '#95b850', '#2584bd', '#d96a4c', '#b09176']
-  names.forEach((v, i) => add(i + 1, v, colors[i]))
+  setClasses(
+    ['耕地', '林地', '草地', '水域', '建设用地', '未利用地'].map((name, i) => ({
+      name,
+      code: i + 1,
+      color: colors[i],
+    })),
+  )
 }
-async function read() {
+const entries = () => files.value.map(({ file, year }) => ({ file, year }))
+function bundle() {
+  return {
+    files: entries(),
+    meta: plain({
+      name: name.value.trim(),
+      raw: raw.value,
+      clcd: clcd.value,
+      source: source.value,
+      classes: classes.value,
+      samples: samples.value,
+      algorithm: algorithm.value,
+      rgb: rgb.value,
+      settings: settings.value,
+    }),
+  }
+}
+async function read(meta = null) {
   error.value = ''
   busy.value = true
   try {
@@ -105,50 +196,223 @@ async function read() {
     )
       throw Error('请至少选择两期影像并填写不同的整数年份。')
     if (clcd.value && !raw.value) {
-      const project = await openClcd(name.value, files.value)
-      emit('apply', project)
-      clear()
+      const p = await openClcd(name.value, entries())
+      apply(p)
       return
     }
     const frames = [],
       values = new Set()
     for (const { file, year } of [...files.value].sort((a, b) => a.year - b.year)) {
-      const frame = await readTif(await file.arrayBuffer(), frames[0]?.grid, raw.value)
-      if (frame.grid.w * frame.grid.h * files.value.length * frame.grid.bands > 90000000)
+      progress.value = '读取 ' + year + ' 年'
+      const f = await readTif(await file.arrayBuffer(), frames[0]?.grid, raw.value)
+      if (f.grid.w * f.grid.h * dates.length * f.grid.bands > 90000000)
         throw Error('总像元过多，请减少期数或裁剪区域。')
       if (!raw.value)
-        for (const v of frame.values) {
+        for (const v of f.values) {
           if (Number.isFinite(v)) values.add(v)
-          if (values.size > 256) throw Error('类别超过 256 个，请先重分类。')
+          if (values.size > 256) throw Error('原值超过 256 个，请先重分类。')
         }
-      frames.push({ ...frame, year })
+      frames.push({ ...f, year })
     }
     if (!raw.value && !values.size) throw Error('找不到有效像元。')
     classes.value = []
-    if (raw.value) {
+    if (meta) setClasses(meta.classes)
+    else if (raw.value) {
       add(1, '耕地', '#e4b746')
       add(2, '水域', '#2584bd')
     } else [...values].sort((a, b) => a - b).forEach((v) => add(v))
+    rgb.value = [0, 1, 2].map((j) => {
+      const v = meta?.rgb?.[j]
+      return Number.isInteger(v) && frames[0].layers?.[v] ? v : Math.min(j, frames[0].grid.bands - 1)
+    })
+    if (raw.value && meta) samples.value = checkSamples(meta.samples, frames, classes.value)
     loaded.value = frames
+    await nextTick()
+    if (meta?.complete) await prepare(true)
   } catch (e) {
     error.value = e.message
   } finally {
     busy.value = false
+    progress.value = ''
   }
 }
+function apply(p) {
+  const snap = bundle()
+  Object.assign(p, { meta: { ...snap.meta, complete: true }, files: snap.files })
+  if (source.value.trim()) p.source = source.value.trim()
+  if (settings.value?.doc) p.meta.settings = plain(settings.value)
+  emit('apply', p)
+  clear()
+}
+async function restore(record, edit = false) {
+  if (!record) {
+    error.value = '本机没有可恢复的记录。'
+    return
+  }
+  clear()
+  const { meta, files: list } = record
+  raw.value = !!meta.raw
+  clcd.value = !!meta.clcd
+  name.value = meta.name
+  source.value = String(meta.source || '')
+  settings.value = meta.settings
+  files.value = list
+  algorithm.value = Object.hasOwn(algorithms, meta.algorithm) ? meta.algorithm : 'nearest'
+  await read({ ...meta, complete: !edit && meta.complete })
+}
+async function loadSlot(slot) {
+  try {
+    await restore(await storage(slot))
+  } catch (e) {
+    error.value = e.message
+  }
+}
+async function updateSlots() {
+  try {
+    draft.value = !!(await storage('draft'))
+    previous.value = !!(await storage('active'))
+  } catch {
+    saved.value = '浏览器无法保存，请下载项目文件。'
+  }
+}
+onMounted(updateSlots)
+defineExpose({ updateSlots })
+async function forget() {
+  if (!confirm('清除此浏览器保存的项目和草稿？已下载的文件不受影响。')) return
+  try {
+    await storage('draft', null)
+    await storage('active', null)
+    await updateSlots()
+    saved.value = '已清除本机缓存。'
+  } catch (e) {
+    error.value = e.message
+  }
+}
+async function pickFile(e, kind) {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (!file) return
+  try {
+    error.value = ''
+    if (kind === 'project') return await restore(await unpack(file))
+    const doc = JSON.parse(await file.text())
+    if (kind === 'template') return setClasses(doc.classes)
+    if (!sameGrid(doc.grid, frame.value.grid)) throw Error('样本网格与影像不符。')
+    const next = checkSamples(doc.samples, loaded.value, classes.value)
+    if (samples.value.length && !confirm('使用导入的样本替换已有标注？')) return
+    samples.value = next
+    undo.clear()
+    redo.clear()
+    page.value = 0
+  } catch (e) {
+    error.value = e.message
+  }
+}
+function saveDraft() {
+  if (!ready.value) return
+  if (
+    !classes.value.length ||
+    classes.value.some((c) => !Number.isSafeInteger(c.code)) ||
+    new Set(classes.value.map((c) => c.code)).size !== classes.value.length
+  ) {
+    saved.value = '请补全地类编码，已保留上一次有效草稿。'
+    return
+  }
+  const snap = bundle()
+  storage('draft', snap)
+    .then(() => {
+      saved.value = '草稿已保存在本机'
+      draft.value = true
+    })
+    .catch(() => {
+      saved.value = '自动保存失败，请下载项目文件。'
+    })
+}
+watch(
+  [classes, name, algorithm, source],
+  () => {
+    prepared.value = null
+    showResult.value = false
+  },
+  { deep: true },
+)
+watch(samples, () => {
+  prepared.value = null
+  showResult.value = false
+})
+watch([loaded, samples, algorithm, name, source], saveDraft)
+watch([classes, rgb], saveDraft, { deep: true })
+watch(current, () => {
+  vertices.value = []
+  page.value = 0
+  error.value = ''
+})
+function remember(next) {
+  const y = frame.value.year
+  const stack = undo.get(y) || []
+  stack.push(points.value)
+  if (stack.length > 50) stack.shift()
+  undo.set(y, stack)
+  redo.delete(y)
+  replace(next)
+}
+function replace(next) {
+  samples.value = [...samples.value.filter((s) => s.year !== frame.value.year), ...next]
+  error.value = ''
+  page.value = 0
+}
+function step(from, to) {
+  const y = frame.value.year,
+    stack = from.get(y)
+  if (!stack?.length) {
+    error.value = '当前年份没有可执行的历史操作。'
+    return
+  }
+  if (!to.has(y)) to.set(y, [])
+  to.get(y).push(points.value)
+  replace(stack.pop())
+}
+function point(k) {
+  return { year: frame.value.year, k, code: classes.value[label.value].code, test: test.value }
+}
 function mark(k) {
-  if (!classes.value[label.value] || !loaded.value[current.value].valid[k]) return
-  const idx = samples.value.findIndex((s) => s.year === current.value && s.k === k)
-  if (idx >= 0) samples.value.splice(idx, 1)
-  else samples.value.push({ k, year: current.value, id: label.value, test: test.value })
+  if (busy.value || !classes.value[label.value]) return
+  if (tool.value === 'polygon') {
+    vertices.value.push(k)
+    return
+  }
+  if (!frame.value.valid[k]) return
+  const next = points.value.filter((s) => s.k !== k)
+  if (next.length === points.value.length) next.push(point(k))
+  remember(next)
+}
+function finish() {
+  try {
+    const cells = polygonCells(vertices.value, frame.value.grid, frame.value.valid)
+    const seen = new Set(points.value.map((s) => s.k))
+    const fresh = cells.filter((k) => !seen.has(k))
+    if (!fresh.length) throw Error('选区中没有未标注的有效像元。')
+    if (fresh.length > 5000 && !confirm('将添加 ' + fresh.length + ' 个样本，建议缩小范围。仍然继续？'))
+      return
+    remember(points.value.concat(fresh.map(point)))
+    vertices.value = []
+  } catch (e) {
+    error.value = e.message
+  }
+}
+function edit(s, update) {
+  remember(points.value.flatMap((pt) => (pt.k === s.k ? (update ? [{ ...s, ...update }] : []) : [pt])))
 }
 const preview = computed(() => {
-  if (!raw.value || !ready.value) return null
-  const { valid, layers } = loaded.value[current.value]
-  const rgb = new Uint32Array(valid.length)
-  // 预览按前三个波段独立拉伸，训练使用原始数值。
-  for (let j = 0; j < 3; j++) {
-    const band = layers[Math.min(j, layers.length - 1)]
+  if (!raw.value || !frame.value) return null
+  const { valid, layers, year } = frame.value
+  if (showResult.value && prepared.value) {
+    const colors = classes.value.map((c) => rgba(c.color))
+    return Uint32Array.from(prepared.value.load(year), (i) => (i < 0 ? 0 : colors[i]))
+  }
+  const out = new Uint32Array(valid.length)
+  rgb.value.forEach((idx, j) => {
+    const band = layers[idx]
     let min = Infinity,
       max = -Infinity
     for (let k = 0; k < valid.length; k++)
@@ -157,45 +421,11 @@ const preview = computed(() => {
         max = Math.max(max, band[k])
       }
     for (let k = 0; k < valid.length; k++)
-      if (valid[k]) rgb[k] |= 0xff000000 | (Math.round((255 * (band[k] - min)) / (max - min || 1)) << (j * 8))
-  }
-  return rgb
-})
-// 各期独立计算类别均值。验证点不参与训练。
-function predict({ layers, valid, year }, idx, reports) {
-  const points = samples.value.filter((s) => s.year === idx)
-  const centers = classes.value.map((c, i) => {
-    const train = points.filter((s) => !s.test && s.id === i)
-    if (!train.length) throw Error(year + ' 年还需选取「' + c.name + '」训练点。')
-    return layers.map((band) => train.reduce((sum, s) => sum + band[s.k], 0) / train.length)
+      if (valid[k]) out[k] |= 0xff000000 | (Math.round((255 * (band[k] - min)) / (max - min || 1)) << (j * 8))
   })
-  const data = new Int32Array(valid.length).fill(-1)
-  for (let k = 0; k < data.length; k++)
-    if (valid[k]) {
-      let best = Infinity
-      for (let i = 0; i < centers.length; i++) {
-        let d = 0
-        for (let j = 0; j < layers.length; j++) d += (layers[j][k] - centers[i][j]) ** 2
-        if (d < best) {
-          data[k] = i
-          best = d
-        }
-      }
-    }
-  const check = points.filter((s) => s.test)
-  reports.push(
-    year +
-      ' 年 ' +
-      (check.length
-        ? '验证点 ' +
-          check.length +
-          ' 个，总体精度 ' +
-          percent(check.filter((s) => data[s.k] === s.id).length, check.length)
-        : '未设验证点'),
-  )
-  return data
-}
-async function prepare() {
+  return out
+})
+async function prepare(auto = false) {
   error.value = ''
   busy.value = true
   try {
@@ -213,161 +443,276 @@ async function prepare() {
     const keys = dict.flatMap((c) => c.values)
     if (
       !dict.length ||
+      dict.length > 256 ||
       !name.value.trim() ||
       dict.some((c) => !Number.isSafeInteger(c.code) || !c.name || (!raw.value && !c.values.length)) ||
       new Set(dict.map((c) => c.name)).size !== dict.length ||
       new Set(dict.map((c) => c.code)).size !== dict.length
     )
-      throw Error('请填写研究区、唯一的类别名称和整数编码。')
+      throw Error('请填写研究区、唯一的类别名称和整数编码，最多 256 类。')
     if (keys.some((k) => !Number.isSafeInteger(k)) || new Set(keys).size !== keys.length)
       throw Error('原值必须为不重复的整数。')
     if (raw.value && dict.length < 2) throw Error('请至少设置两个训练类别。')
     const reports = [],
       frames = new Map()
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    loaded.value.forEach((f, i) =>
-      frames.set(f.year, raw.value ? predict(f, i, reports) : classifyGrid(f.values, dict)),
-    )
+    if (raw.value) checkSamples(samples.value, loaded.value, dict)
+    for (const f of loaded.value) {
+      if (raw.value) {
+        const res = await classify(f, samples.value, dict, algorithm.value, (y, p) => {
+          progress.value = y + ' 年 · ' + p + '%'
+        })
+        reports.push(res.report)
+        frames.set(f.year, res.data)
+      } else frames.set(f.year, classifyGrid(f.values, dict))
+    }
     prepared.value = {
       classes: dict,
       name: name.value.trim(),
       grid: loaded.value[0].grid,
       years: [...frames.keys()],
-      source: raw.value ? '最小距离分类（实验）' : '本地分类图',
+      source: raw.value ? algorithms[algorithm.value] + '分类' : '本地分类图',
+      reports,
       load: (y) => frames.get(y),
     }
-    validation.value = reports.join('　')
-    if (!raw.value) apply()
+    showResult.value = raw.value
+    if (!raw.value || auto) apply(prepared.value)
   } catch (e) {
     error.value = e.message
   } finally {
     busy.value = false
+    progress.value = ''
   }
-}
-function apply() {
-  emit('apply', prepared.value)
-  clear()
 }
 </script>
 <template>
-  <section class="project-dialog">
+  <section class="project-dialog" :class="{ editing: ready && raw }">
     <div class="split dialog-title">
-      <h2>{{ ready ? '设置分类字典' : '导入数据' }}</h2>
-      <button v-if="closable" aria-label="关闭" @click="emit('close')"><AtlasIcon name="close" /></button>
-    </div>
-    <div class="segmented" role="group" aria-label="数据来源">
-      <button :disabled="busy" :aria-pressed="!raw" @click="raw = false">导入分类成果</button>
-      <button :disabled="busy" :aria-pressed="raw" @click="raw = true">
-        影像监督分类
-        <small class="beta">实验</small>
+      <h2>{{ ready ? (raw ? '样本与分类' : '设置分类字典') : '导入数据' }}</h2>
+      <button v-if="closable" :disabled="busy" aria-label="关闭" @click="emit('close')">
+        <AtlasIcon name="close" />
       </button>
     </div>
-    <p v-if="raw" class="warning">实验功能使用最小距离分类。请先统一波段顺序和量纲，分类结果需独立验证。</p>
-    <label v-if="!raw && !ready" class="clcd-option">
-      <input type="checkbox" v-model="clcd" :disabled="busy" />
-      CLCD 年度分类图（原生 Albers 投影）
-    </label>
-    <p v-if="clcd && !ready">
-      选择至少两期裁剪到相同网格的 30 米 GeoTIFF。自动识别九类地表覆盖，0 为无数据，单期最多 6000
-      万像元。请核对年份。
-    </p>
-    <p v-else-if="!ready">
-      选择至少两期{{ raw ? '多波段影像' : '单波段整数分类图' }}。各期投影和网格须一致，坐标单位为米，单期最多
-      1600 万像元。
-    </p>
-    <label class="region">
-      研究区
-      <input v-model="name" :disabled="busy" maxlength="40" />
-    </label>
-    <template v-if="!ready">
-      <input
-        ref="input"
-        type="file"
-        hidden
-        multiple
-        accept=".tif,.tiff"
-        @change="choose($event.target.files)"
-      />
-      <button
-        class="drop"
-        :class="{ over }"
-        :disabled="busy"
-        @click="input.click()"
-        @dragover.prevent="over = true"
-        @dragleave="over = false"
-        @drop.prevent="choose($event.dataTransfer.files)"
-      >
-        <AtlasIcon name="import" :size="26" />
-        <strong>{{ files.length ? '重新选择文件' : '选择或拖入 GeoTIFF 文件' }}</strong>
-        <small>
-          {{ files.length ? '已选择 ' + files.length + ' 期' : '支持同时选择多个 .tif 或 .tiff 文件' }}
-        </small>
-      </button>
-      <div v-if="files.length" class="file-set">
-        <label v-for="f in files" :key="f.file.name">
-          <input type="number" :disabled="busy" v-model.number="f.year" />
-          {{ f.file.name }}
-        </label>
-      </div>
-      <p>只在本机处理。刷新或切换项目后，导入结果将清除。</p>
-      <div class="split submit">
-        <button v-if="years.length > 1" :disabled="busy" @click="openSample">载入{{ sampleName }}示例</button>
-        <button class="primary" :disabled="busy || !files.length" @click="read">
-          {{ busy ? '读取中…' : clcd ? '生成图谱' : '读取影像' }}
-          <AtlasIcon name="arrow" />
-        </button>
-      </div>
-    </template>
-    <template v-else>
-      <div class="split controls">
-        <button @click="clear">重新选文件</button>
-        <div>
-          <button @click="template()">六类用地模板</button>
-          <button @click="add()">＋ 类别</button>
+    <fieldset :disabled="busy">
+      <template v-if="!ready">
+        <div class="segmented" role="group" aria-label="数据来源">
+          <button :aria-pressed="!raw" @click="reset(false)">导入分类成果</button>
+          <button :aria-pressed="raw" @click="reset(true)">影像监督分类</button>
         </div>
-      </div>
-      <p>
-        依次填写颜色、编码、名称{{
-          raw ? '。更换模板或移除类别会清空标注。' : '和对应栅格原值，多个原值以逗号分隔。'
-        }}
-      </p>
-      <div class="class-set">
-        <div v-for="(c, i) in classes" :key="i">
-          <input type="color" aria-label="颜色" v-model="c.color" />
-          <input type="number" aria-label="编码" v-model.number="c.code" />
-          <input aria-label="类别名称" maxlength="30" v-model="c.name" />
-          <input v-if="!raw" aria-label="原始值" v-model="c.mapping" />
-          <button @click="removeClass(i)">移除</button>
-        </div>
-      </div>
-      <template v-if="raw">
-        <div class="split controls">
-          <select v-model="current" aria-label="标注年份">
-            <option v-for="(f, i) in loaded" :key="i" :value="i">{{ f.year }} 年</option>
-          </select>
-          <select v-model="label" aria-label="标注地类">
-            <option v-for="(c, i) in classes" :key="i" :value="i">{{ c.name }}</option>
-          </select>
-          <select v-model="test" aria-label="样本类型">
-            <option :value="false">训练点</option>
-            <option :value="true">验证点</option>
-          </select>
-          <button @click="samples.pop()" :disabled="!samples.length">撤销上一点</button>
-        </div>
-        <p>
-          点击像元添加或移除样本。每期每类至少一个训练点，建议分散选多个。圆点为训练点，方点为验证点。预览使用前
-          3 波段，分类使用全部波段。
-        </p>
-        <MapSheet :grid="loaded[current].grid" :pixels="preview" :samples="sampleSet" @pick="mark" />
-        <p>{{ loaded[current].year }} 年　{{ sampleSet.length }} 个样本　{{ validation }}</p>
+        <label v-if="!raw" class="clcd-option"
+          ><input type="checkbox" v-model="clcd" /> CLCD 年度分类图（原生 Albers 投影）</label
+        >
+        <p v-if="raw">请统一各期影像的波段顺序和量纲。训练和验证分开标注，每期最多 1600 万像元。</p>
+        <p v-else-if="clcd">选择原生 30 米、单波段、NoData 为 0 的同网格切片。每期最多 6000 万像元。</p>
+        <p v-else>至少两期同网格的单波段整数分类图，投影单位为米，每期最多 1600 万像元。</p>
       </template>
-      <div class="submit">
-        <button class="primary" :disabled="busy" @click="prepared ? apply() : prepare()">
-          {{ busy ? '计算中…' : raw && !prepared ? '运行最小距离分类' : '生成图谱' }}
-          <AtlasIcon name="arrow" />
+      <label class="region">研究区<input v-model="name" maxlength="40" /></label>
+      <details>
+        <summary>数据来源与处理说明</summary>
+        <input
+          v-model="source"
+          class="wide"
+          aria-label="数据来源"
+          placeholder="产品版本、影像时间、处理步骤"
+          maxlength="200"
+        />
+      </details>
+      <template v-if="!ready">
+        <input
+          type="file"
+          ref="input"
+          hidden
+          multiple
+          accept=".tif,.tiff"
+          @change="choose($event.target.files)"
+        />
+        <button
+          class="drop"
+          :class="{ over }"
+          @click="input.click()"
+          @dragover.prevent="over = true"
+          @dragleave="over = false"
+          @drop.prevent="choose($event.dataTransfer.files)"
+        >
+          <AtlasIcon name="import" :size="26" /><strong>{{
+            files.length ? '重新选择文件' : '选择或拖入 GeoTIFF 文件'
+          }}</strong>
+          <small>{{
+            files.length ? '已选择 ' + files.length + ' 期' : '支持同时选择多个 .tif 或 .tiff 文件'
+          }}</small>
         </button>
-      </div>
-    </template>
-    <p v-if="error" role="alert">{{ error }}</p>
+        <div v-if="files.length" class="file-set">
+          <label v-for="(f, i) in files" :key="i"
+            ><input type="number" v-model.number="f.year" />{{ f.file.name }}</label
+          >
+        </div>
+        <div class="bar submit">
+          <button
+            v-if="years.length > 1"
+            @click="($event) => {
+              clear()
+              emit('apply', demo())
+            }"
+          >
+            载入{{ sampleName }}示例
+          </button>
+          <button class="primary" :disabled="!files.length" @click="read()">
+            {{ clcd ? '生成图谱' : '读取影像' }}<AtlasIcon name="arrow" />
+          </button>
+        </div>
+        <input type="file" ref="archive" hidden accept=".atlas" @change="pickFile($event, 'project')" />
+        <div class="bar">
+          <button
+            v-if="years.length < 2"
+            @click="($event) => {
+              clear()
+              emit('apply', example())
+            }"
+          >
+            体验模拟示例</button
+          ><button @click="archive.click()">打开项目</button>
+          <button v-if="active?.meta?.raw" @click="restore({ meta: active.meta, files: active.files }, true)">
+            编辑当前样本
+          </button>
+          <button v-if="draft" @click="loadSlot('draft')">恢复草稿</button
+          ><button v-if="previous" @click="loadSlot('active')">恢复项目</button>
+          <button v-if="draft || previous" @click="forget">清除缓存</button>
+        </div>
+        <small>本机分析与自动保存。共享设备使用后请清除缓存。</small>
+      </template>
+      <template v-else>
+        <div class="bar">
+          <button @click="reset(raw)">重新选文件</button><button @click="six">六类用地模板</button
+          ><button @click="add()">＋ 类别</button>
+          <button @click="jsonFile({ classes }, '分类模板')">保存模板</button
+          ><button @click="templateFile.click()">导入模板</button>
+          <input
+            ref="templateFile"
+            type="file"
+            hidden
+            accept=".json"
+            @change="pickFile($event, 'template')"
+          />
+        </div>
+        <small
+          >{{ raw ? '有样本的地类编码已锁定。' : '原值可用逗号分隔。' }} 颜色、编码、名称{{
+            raw ? '' : '、原始值'
+          }}</small
+        >
+        <div class="class-set">
+          <div v-for="(c, i) in classes" :key="i">
+            <input type="color" aria-label="颜色" v-model="c.color" /><input
+              type="number"
+              aria-label="编码"
+              :disabled="samples.some((s) => s.code === c.code)"
+              v-model.number="c.code"
+            />
+            <input aria-label="类别名称" maxlength="30" v-model="c.name" /><input
+              v-if="!raw"
+              aria-label="原始值"
+              v-model="c.mapping"
+            />
+            <button @click="remove(i)">移除</button>
+          </div>
+        </div>
+        <template v-if="raw">
+          <div class="bar">
+            <label v-for="(v, i) in ['R', 'G', 'B']"
+              >{{ v }}
+              <select v-model="rgb[i]" :aria-label="v + ' 波段'">
+                <option v-for="b in frame.grid.bands" :value="b - 1">波段 {{ b }}</option>
+              </select></label
+            >
+            <label v-if="prepared"><input type="checkbox" v-model="showResult" />预览分类结果</label>
+          </div>
+          <div class="bar">
+            <select v-model="current" aria-label="标注年份">
+              <option v-for="(f, i) in loaded" :value="i">{{ f.year }} 年</option>
+            </select>
+            <select v-model="label" aria-label="标注地类">
+              <option v-for="(c, i) in classes" :value="i">{{ c.name }}</option>
+            </select>
+            <select v-model="test" aria-label="样本类型">
+              <option :value="false">训练点</option>
+              <option :value="true">验证点</option>
+            </select>
+            <select v-model="tool" aria-label="标注工具" @change="vertices = []">
+              <option value="point">点样本</option>
+              <option value="polygon">多边形</option>
+            </select>
+            <button @click="step(undo, redo)">撤销本年操作</button
+            ><button @click="step(redo, undo)">重做</button>
+          </div>
+          <div v-if="tool === 'polygon'" class="bar">
+            <button @click="vertices.pop()">撤销顶点</button><button @click="finish">完成多边形</button
+            ><small>仅添加未标注的有效像元</small>
+          </div>
+          <small>点击添加或移除。圆点训练，方点验证。RGB 只影响预览，训练使用全部波段。</small>
+          <MapSheet
+            :grid="frame.grid"
+            :pixels="preview"
+            :samples="sampleSet"
+            :vertices="vertices"
+            @pick="mark"
+          />
+          <div class="bar">
+            <strong>{{ frame.year }} 年 · {{ points.length }} 个样本</strong>
+            <button @click="jsonFile({ grid: frame.grid, samples, classes }, name + '-样本')">导出样本</button
+            ><button @click="sampleFile.click()">导入样本</button>
+            <input type="file" hidden ref="sampleFile" accept=".json" @change="pickFile($event, 'samples')" />
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>地类</th>
+                <th>训练</th>
+                <th>验证</th>
+                <th>训练覆盖九宫格</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="c in counts">
+                <td>{{ c.name }}</td>
+                <td>{{ c.train }}</td>
+                <td>{{ c.test }}</td>
+                <td>{{ c.spread }} / 9</td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-if="counts.some((c) => c.train < 5 || c.test < 5 || c.spread < 2)" class="warning">
+            样本较少或集中，建议分散补点。每期每类至少一个训练点，最大似然至少两个。
+          </p>
+          <details>
+            <summary>管理当年样本</summary>
+            <div class="bar" v-for="s in points.slice(page * 10, page * 10 + 10)" :key="s.k">
+              <small>行 {{ 1 + Math.floor(s.k / frame.grid.w) }} · 列 {{ 1 + (s.k % frame.grid.w) }}</small>
+              <select aria-label="修改地类" :value="s.code" @change="edit(s, { code: +$event.target.value })">
+                <option v-for="c in classes" :value="c.code">{{ c.name }}</option>
+              </select>
+              <button @click="edit(s, { test: !s.test })">
+                {{ s.test ? '验证改训练' : '训练改验证' }}</button><button @click="edit(s)">删除</button>
+            </div>
+            <button :disabled="!page" @click="page--">上一页</button
+            ><button :disabled="(page + 1) * 10 >= points.length" @click="page++">下一页</button>
+          </details>
+          <div class="bar">
+            分类算法<select aria-label="分类算法" v-model="algorithm">
+              <option v-for="(n, id) in algorithms" :value="id">{{ n }}</option>
+            </select>
+            <button v-if="prepared" @click="prepare()">重新分类</button>
+          </div>
+          <Report v-if="prepared" :reports="prepared.reports" :classes="classes" />
+        </template>
+        <div class="bar submit">
+          <button @click="downloadProject(bundle())">保存项目</button>
+          <button class="primary" @click="prepared ? apply(prepared) : prepare()">
+            {{ raw && !prepared ? '运行' + algorithms[algorithm] + '分类' : '生成图谱'
+            }}<AtlasIcon name="arrow" />
+          </button>
+        </div>
+      </template>
+    </fieldset>
+    <small v-if="ready">{{ saved }}</small>
+    <p role="status" v-if="busy">{{ progress || '处理中…' }}</p>
+    <p role="alert" v-if="error">{{ error }}</p>
   </section>
 </template>

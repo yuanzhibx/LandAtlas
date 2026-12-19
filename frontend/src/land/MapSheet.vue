@@ -1,8 +1,19 @@
 <script setup>
 import { ref, watch, onMounted, onUnmounted, computed } from 'vue'
 import { download } from './analysis'
+import { drawSheet, png } from './output'
 import { renderWindow } from './colors'
-const props = defineProps(['grid', 'pixels', 'title', 'source', 'legend', 'inspect', 'samples'])
+const props = defineProps([
+  'grid',
+  'pixels',
+  'title',
+  'source',
+  'legend',
+  'inspect',
+  'samples',
+  'vertices',
+  'options',
+])
 const emit = defineEmits(['pick'])
 const board = ref(),
   canvas = ref(),
@@ -77,7 +88,16 @@ function draw() {
     c,
     width,
     height,
-    renderWindow(props.pixels, props.grid, width, height, -left / scale, -top / scale, vw / scale, vh / scale),
+    renderWindow(
+      props.pixels,
+      props.grid,
+      width,
+      height,
+      -left / scale,
+      -top / scale,
+      vw / scale,
+      vh / scale,
+    ),
   )
 }
 let pendingDraw
@@ -159,65 +179,40 @@ onUnmounted(() => {
   observer?.disconnect()
   cancelAnimationFrame(pendingDraw)
 })
-function save() {
-  const c = document.createElement('canvas'),
-    ctx = c.getContext('2d')
-  const { w, h, dx, epsg } = props.grid
-  const f = Math.min(1950 / w, 2000 / h)
-  c.width = 3000
-  c.height = Math.max(2450, 490 + props.legend.length * 70)
-  ctx.fillStyle = 'white'
-  ctx.fillRect(0, 0, c.width, c.height)
-  ctx.fillStyle = '#163245'
-  ctx.font = 'bold 64px sans-serif'
-  ctx.fillText(props.title, 110, 125, 2760)
-  ctx.imageSmoothingEnabled = false
-  // 导出完整网格，不随当前视口裁切。
-  let source = canvas.value
-  if (windowed.value) {
-    source = document.createElement('canvas')
-    const width = Math.round(w * f),
-      height = Math.round(h * f)
-    fillCanvas(source, width, height, renderWindow(props.pixels, props.grid, width, height, 0, 0, w, h))
-  }
-  ctx.drawImage(source, 1085 - (f * w) / 2, c.height / 2 - (f * h) / 2, w * f, h * f)
-  ctx.font = 'bold 42px sans-serif'
-  ctx.fillText('N', 2000, 255)
-  ctx.beginPath()
-  ctx.moveTo(2015, 270)
-  ctx.lineTo(1986, 360)
-  ctx.lineTo(2015, 338)
-  ctx.lineTo(2044, 360)
-  ctx.fill()
-  ctx.fillText('图例', 2170, 285)
-  props.legend.forEach((item, i) => {
-    const y = 355 + i * 70
-    ctx.fillStyle = item.color
-    ctx.fillRect(2170, y - 33, 46, 35)
-    ctx.fillStyle = '#182d40'
-    ctx.font = '36px sans-serif'
-    ctx.fillText(item.name, 2240, y, 695)
-  })
-  const metres = 10 ** Math.floor(Math.log10((560 * dx) / f)),
-    width = (metres * f) / dx
-  ctx.fillRect(110, c.height - 145, width, 10)
-  ctx.font = '30px sans-serif'
-  ctx.fillText((metres >= 1000 ? metres / 1000 + ' km' : metres + ' m') + '（投影距离）', 110, c.height - 160)
-  ctx.fillText(
-    props.source +
-      '    ' +
-      (props.grid.projection ? props.grid.projection + ' · 网格北' : 'EPSG:' + epsg) +
-      '    ' +
-      dx +
-      ' m × ' +
-      Math.abs(props.grid.dy) +
-      ' m',
-    110,
-    c.height - 65,
-    2800,
-  )
-  c.toBlob((blob) => download(blob, props.title + '.png'))
+async function save() {
+  const sheet = drawSheet(props, props.options)
+  download(await png(sheet, props.options?.dpi || 300), props.title + '.png')
 }
+// 大面样本绘制在独立画布，避免为每个训练像元创建一个 DOM 节点。
+const overlay = ref()
+function paintSamples() {
+  const c = overlay.value
+  if (!c || !props.samples) return
+  const [w, h] = size.value
+  c.width = Math.round(w)
+  c.height = Math.round(h)
+  const ctx = c.getContext('2d')
+  const f = fit.value,
+    left = (w - props.grid.w * f) / 2 + offset.value[0],
+    top = (h - props.grid.h * f) / 2 + offset.value[1]
+  const radius = Math.min(6, Math.max(1.35, f * 0.43))
+  ctx.strokeStyle = 'white'
+  for (const s of props.samples) {
+    const x = left + ((s.k % props.grid.w) + 0.5) * f,
+      y = top + (Math.floor(s.k / props.grid.w) + 0.5) * f
+    if (x < 0 || y < 0 || x > w || y > h) continue
+    ctx.fillStyle = s.color
+    ctx.beginPath()
+    if (s.test) ctx.rect(x - radius, y - radius, 2 * radius, 2 * radius)
+    else ctx.arc(x, y, radius, 0, Math.PI * 2)
+    ctx.fill()
+    if (radius >= 3) ctx.stroke()
+  }
+}
+watch([() => props.samples, size, offset, zoom, overlay], paintSamples, { flush: 'post' })
+const verticesText = computed(() =>
+  props.vertices?.map((k) => (k % props.grid.w) + 0.5 + ',' + (Math.floor(k / props.grid.w) + 0.5)).join(' '),
+)
 defineExpose({ save, reset })
 </script>
 <template>
@@ -234,17 +229,29 @@ defineExpose({ save, reset })
   >
     <div :style="style" class="geo-image" :class="{ magnified: fit > 1 }">
       <canvas ref="canvas"></canvas>
-      <i
-        v-for="s in samples"
-        :key="s.k"
-        :style="{
-          left: (((s.k % grid.w) + 0.5) * 100) / grid.w + '%',
-          top: ((Math.floor(s.k / grid.w) + 0.5) * 100) / grid.h + '%',
-          background: s.color,
-          borderRadius: s.test ? '0' : '100%',
-        }"
-      ></i>
+      <svg
+        v-if="vertices?.length"
+        class="polygon"
+        :viewBox="'0 0 ' + grid.w + ' ' + grid.h"
+        preserveAspectRatio="none"
+      >
+        <polygon
+          :points="verticesText"
+          fill="#ffba442e"
+          stroke="#e86319"
+          stroke-width="2"
+          vector-effect="non-scaling-stroke"
+        />
+        <circle
+          v-for="k in vertices"
+          :cx="(k % grid.w) + 0.5"
+          :cy="Math.floor(k / grid.w) + 0.5"
+          :r="4 / fit"
+          fill="#ffbc35"
+        />
+      </svg>
     </div>
+    <canvas v-if="samples" class="sample-overlay" ref="overlay"></canvas>
     <div class="north">
       N
       <svg width="20" height="31" viewBox="0 0 20 31">
@@ -269,6 +276,12 @@ defineExpose({ save, reset })
   </div>
 </template>
 <style scoped>
+.polygon {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
 .geo-board {
   min-height: 0;
   position: relative;
@@ -304,13 +317,12 @@ defineExpose({ save, reset })
 .geo-image.magnified canvas {
   image-rendering: pixelated;
 }
-.geo-image i {
+.sample-overlay {
   position: absolute;
-  transform: translate(-50%, -50%);
-  width: 12px;
-  height: 12px;
-  border: 2px solid white;
-  box-shadow: 0 0 2px black;
+  inset: 0;
+  pointer-events: none;
+  width: 100%;
+  height: 100%;
 }
 .north,
 .scale,

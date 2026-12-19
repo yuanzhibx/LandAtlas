@@ -57,6 +57,19 @@ export function demo() {
     region: clcd ? sampleInfo : null,
     source: sampleInfo.source || 'GLC_FCS30D · GADM 4.1',
     sample: true,
+    original: async (year) =>
+      new File([await (await fetch(sample[year])).blob()], (clcd ? 'CLCD_' : '分类_') + year + '.tif', {
+        type: 'image/tiff',
+      }),
+    meta: {
+      name: sampleName,
+      source: sampleInfo.source,
+      clcd,
+      complete: true,
+      classes: clcd ? [] : pilot.map((c) => ({ ...c, mapping: c.values.join(',') })),
+      samples: [],
+      region: sampleInfo,
+    },
   }
   project.load = async (year) => {
     if (cache.has(year)) return cache.get(year)

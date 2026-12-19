@@ -7,12 +7,18 @@ import MapSheet from './MapSheet.vue'
 import ProjectInput from './ProjectInput.vue'
 import AnalysisTable from './AnalysisTable.vue'
 import './land.css'
+import './research.css'
+import Research from './Research.vue'
+import { zonesFrom } from './regions.js'
+import { storage, plain } from './archive.js'
+import { exportRaster } from './output.js'
 import logo from './atlas.svg'
 import AtlasIcon from './AtlasIcon.vue'
 import YearStrip from './YearStrip.vue'
 import { fitPeriod } from './period'
 import { version } from '../../package.json'
 
+const online = location.hostname === 'yuanzhibx.github.io'
 const exportMenu = ref(),
   about = ref()
 const direction = ref('gain')
@@ -45,9 +51,77 @@ const labels = {
   loss: '减少地类',
   pattern: '变化模式',
 }
+const lab = ref(),
+  importPanel = ref(),
+  zone = ref(0),
+  zones = shallowRef(null),
+  saveStatus = ref('')
+const defaults = () => ({
+  unit: '公顷',
+  styles: {},
+  order: {},
+  print: { width: 3000, height: 2450, dpi: 300 },
+})
+const settings = shallowRef(defaults())
+const region = computed(
+  () => project.value?.name + (zone.value ? ' · ' + zones.value.zones[zone.value].name : ''),
+)
+const change = (patch) => {
+  settings.value = { ...settings.value, ...patch }
+}
+function useZones({ z, doc, geographic, name }) {
+  zones.value = z
+  zone.value = 0
+  change({ doc, geographic, zoneName: name })
+}
+function openLab(tab) {
+  if (exportMenu.value) exportMenu.value.open = false
+  lab.value?.open(tab)
+}
+function showImport() {
+  importPanel.value?.updateSlots()
+  input.value.showModal()
+}
+function saveRaster() {
+  if (!frame.value) return
+  exportRaster(
+    frame.value,
+    mode.value,
+    classes.value,
+    start.value,
+    region.value + ' ' + period.value + ' ' + modes[mode.value],
+    zones.value?.mask,
+    zone.value,
+  )
+}
+function prepareSettings(v) {
+  const d = defaults()
+  if (!v) return d
+  const print = v.print
+  if (
+    !print ||
+    ![print.width, print.height, print.dpi].every(Number.isInteger) ||
+    print.width < 600 ||
+    print.height < 600 ||
+    print.width > 8000 ||
+    print.height > 8000 ||
+    print.width * print.height > 36000000 ||
+    print.dpi < 72 ||
+    print.dpi > 1200
+  )
+    throw Error('项目图幅参数无效。')
+  const styles = {}
+  for (const [key, item] of Object.entries(v.styles)) {
+    if (!/^(class|pair|type)-[0-9]+$/.test(key)) continue
+    styles[key] = {}
+    if (/^#[0-9a-f]{6}$/i.test(item.color)) styles[key].color = item.color
+    if (typeof item.name === 'string') styles[key].name = item.name.slice(0, 60)
+  }
+  return { ...d, ...v, styles, unit: v.unit === '平方千米' ? v.unit : d.unit, print }
+}
 const dates = computed(() => project.value?.years || [])
 const classes = computed(() => project.value?.classes || [])
-const area = computed(() => frame.value?.grid.area)
+const area = computed(() => frame.value?.grid.area / (settings.value.unit === '公顷' ? 1 : 100))
 const result = computed(() => frame.value?.result)
 const areaFormat = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const unit = (v) => {
@@ -62,7 +136,7 @@ const selectedYears = computed(() =>
 const period = computed(() => selectedYears.value.join(' — '))
 const mapTitle = computed(
   () =>
-    project.value.name +
+    region.value +
     '  ' +
     period.value +
     '  ' +
@@ -72,7 +146,24 @@ const mapTitle = computed(
 )
 let request = 0
 function openProject(value) {
+  let cfg, z
+  try {
+    cfg = prepareSettings(value.meta?.settings)
+    const boundary = cfg.doc || value.region?.zones
+    if (boundary) {
+      z = zonesFrom(boundary, value.grid, cfg.geographic !== false)
+      cfg.zoneName ||= value.region?.boundary
+      if (!cfg.doc) cfg.doc = boundary
+    }
+  } catch (e) {
+    window.alert(e.message)
+    return
+  }
   request++
+  zones.value = z || null
+  zone.value = z?.zones[cfg.zone] ? cfg.zone : 0
+  settings.value = cfg
+  saveStatus.value = value.sample || value.example ? '示例项目，可下载完整项目' : '正在保存项目'
   frame.value = null
   project.value = value
   mode.value = 'transfer'
@@ -82,6 +173,24 @@ function openProject(value) {
   middle.value = value.years[Math.floor((value.years.length - 1) / 2)]
   focus.value = null
   start.value = -1
+  if (cfg.view && Object.hasOwn(modes, cfg.view.mode)) {
+    const view = cfg.view
+    if (
+      (view.mode === 'annual' || view.first < view.last) &&
+      (view.mode !== 'pattern' || (view.middle > view.first && view.middle < view.last)) &&
+      value.years.includes(view.first) &&
+      value.years.includes(view.last) &&
+      value.years.includes(view.middle) &&
+      (view.mode !== 'pattern' || value.years.length >= 3)
+    ) {
+      mode.value = view.mode
+      first.value = view.first
+      last.value = view.last
+      middle.value = view.middle
+      direction.value = view.mode === 'loss' ? 'loss' : 'gain'
+      if (value.classes[view.start]) start.value = view.start
+    }
+  }
   input.value?.close()
 }
 function setPeriod(next) {
@@ -97,7 +206,29 @@ function setMode(key) {
   mode.value = next
   focus.value = null
 }
-watch([project, first, last, three, middle, annual], async () => {
+watch([project, settings, zone, first, middle, last, mode, start], async () => {
+  const q = project.value
+  if (!q) return
+  q.meta.settings = {
+    ...settings.value,
+    zone: zone.value,
+    view: {
+      mode: mode.value,
+      first: first.value,
+      last: last.value,
+      middle: middle.value,
+      start: start.value,
+    },
+  }
+  if (q.sample || q.example) return
+  try {
+    await storage('active', { meta: plain(q.meta), files: q.files })
+    if (q === project.value) saveStatus.value = '项目已自动保存在此浏览器'
+  } catch {
+    saveStatus.value = '自动保存失败，请下载完整项目'
+  }
+})
+watch([project, first, last, three, middle, annual, zone, zones], async () => {
   const id = ++request
   const p = project.value
   const [from, to, mid] = [
@@ -116,7 +247,7 @@ watch([project, first, last, three, middle, annual], async () => {
     if (id !== request) return
     const m = mid == null ? null : await p.load(mid)
     if (id !== request) return
-    const result = analyze(a, b, m, p.classes)
+    const result = analyze(a, b, m, p.classes, zones.value?.mask, zone.value)
     if (!result.total || (m && !result.modes.some(Boolean)))
       throw Error('所选时期没有共同有效的像元，请更换年份。')
     frame.value = { grid: p.grid, a, b, m, result }
@@ -133,7 +264,7 @@ if (years.length > 1) openProject(demo())
 onUnmounted(() => {
   request++
 })
-const rows = computed(() => {
+const baseRows = computed(() => {
   const r = result.value
   if (!r) return []
   if (mode.value === 'transfer') return r.sorted
@@ -146,10 +277,22 @@ const rows = computed(() => {
     .filter((c) => c.count)
     .sort((a, b) => b.count - a.count)
 })
+const rows = computed(() =>
+  baseRows.value.map((x) => {
+    const id = (mode.value === 'transfer' ? 'pair-' : three.value ? 'type-' : 'class-') + x.key
+    return { ...x, id, ...settings.value.styles[id] }
+  }),
+)
+const ordered = computed(() => {
+  const order = settings.value.order?.[mode.value]
+  if (!Array.isArray(order)) return rows.value
+  const ranks = new Map(order.map((id, i) => [id, i]))
+  return [...rows.value].sort((a, b) => (ranks.get(a.id) ?? 1e9) - (ranks.get(b.id) ?? 1e9))
+})
 const selected = computed(() => {
   if (focus.value === null) return null
   const item = rows.value.find((x) => x.key === focus.value)
-  if (three.value && focus.value === 0) return { ...item, color: '#386478' }
+  if (three.value && focus.value === 0 && item.color === '#d7dfdb') return { ...item, color: '#386478' }
   if (!item && mode.value === 'transfer') {
     const i = Math.floor(focus.value / classes.value.length)
     return {
@@ -182,14 +325,15 @@ const pixels = computed(() =>
 )
 const legend = computed(() => {
   if (selected.value) return [selected.value, { color: '#d7dfdb', name: '其他有效像元' }]
-  const list = mode.value === 'transfer' ? rows.value.slice(0, 10) : [...rows.value]
-  if (mode.value === 'transfer' && rows.value.length > 10) list.push({ name: '其他转移', color: '#87989e' })
+  const list = [...ordered.value]
+
   if (!annual.value && !three.value) list.push({ name: '未变区域', color: '#d7dfdb' })
-  if (three.value && start.value >= 0) list[0] = { ...list[0], name: '保持或未选中' }
+  if (three.value && start.value >= 0) list.push({ color: '#d7dfdb', name: '未选中' })
   return list
 })
 function inspect(k) {
   const { a, b, m } = frame.value
+  if (zone.value && zones.value.mask[k] !== zone.value) return null
   if (a[k] < 0 || b[k] < 0 || (m && m[k] < 0)) return null
   return (annual.value ? [b] : m ? [a, m, b] : [a, b]).map((arr) => classes.value[arr[k]].name).join(' → ')
 }
@@ -205,16 +349,27 @@ function pick(k) {
     return
   }
   toggle(
-    { annual: b[k], transfer: result.keys[k], gain: b[k], loss: a[k], pattern: result.types?.[k] }[mode.value],
+    { annual: b[k], transfer: result.keys[k], gain: b[k], loss: a[k], pattern: result.types?.[k] }[
+      mode.value
+    ],
   )
 }
 function exportList(onlySelected = false) {
   const items = onlySelected ? [selected.value] : rows.value
-  const header = ['研究区', '时期', '图层', '类别或路径', '像元数', '面积(公顷)', '占比', '分母(公顷)']
+  const header = [
+    '研究区',
+    '时期',
+    '图层',
+    '类别或路径',
+    '像元数',
+    '面积(' + settings.value.unit + ')',
+    '占比',
+    '分母(' + settings.value.unit + ')',
+  ]
   if (mode.value === 'transfer') header.push('累计贡献率', '初期编码', '末期编码')
   else if (!three.value) header.push('地类编码')
   const list = items.map((x) => [
-    project.value.name,
+    region.value,
     period.value,
     modes[mode.value] + (three.value && start.value >= 0 ? ' · 初期' + classes.value[start.value].name : ''),
     x.name,
@@ -230,11 +385,7 @@ function exportList(onlySelected = false) {
   ])
   csv(
     [header, ...list],
-    project.value.name +
-      ' ' +
-      period.value +
-      modes[mode.value] +
-      (onlySelected ? ' ' + selected.value.name : ''),
+    region.value + ' ' + period.value + modes[mode.value] + (onlySelected ? ' ' + selected.value.name : ''),
   )
 }
 const totals = {
@@ -256,7 +407,7 @@ function closeExport(e) {
 function download(type) {
   exportMenu.value.open = false
   if (!canExport.value) return
-  if (type === 'map') map.value.save()
+  if (type === 'map') map.value.save().catch((e) => window.alert(e.message))
   else exportList(type === 'filtered')
 }
 </script>
@@ -286,7 +437,10 @@ function download(type) {
         </button>
       </nav>
       <div v-if="project" class="actions">
-        <button class="import" aria-label="导入数据" @click="input.showModal()">
+        <button class="research-open" aria-label="研究工具" :disabled="!canExport" @click="openLab('过程')">
+          研究<span>工具</span>
+        </button>
+        <button class="import" aria-label="导入数据" @click="showImport">
           <AtlasIcon name="import" />
           导入
           <span>数据</span>
@@ -315,6 +469,10 @@ function download(type) {
               仅高亮项
               <small>CSV</small>
             </button>
+            <button :disabled="!canExport" @click="saveRaster">当前图层 <small>GeoTIFF</small></button>
+            <button :disabled="!canExport" @click="openLab('制图')">图例、尺寸与组合图</button>
+            <button :disabled="!canExport" @click="openLab('批量')">批量统计与参数记录</button>
+            <button :disabled="!canExport" @click="openLab('项目')">保存项目与精度报告</button>
             <p>全图保留高亮效果，范围不随缩放改变。</p>
           </div>
         </details>
@@ -343,6 +501,7 @@ function download(type) {
             :inspect="inspect"
             :title="mapTitle"
             :legend="legend"
+            :options="settings.print"
             :source="project.region ? project.source + ' · ' + project.region.boundary : project.source"
             @pick="pick"
           />
@@ -353,12 +512,15 @@ function download(type) {
             </h1>
             <small>{{ project.source }} · {{ dates.length }} 期</small>
           </div>
+          <select v-if="zones" class="zone-menu" v-model.number="zone" aria-label="统计分区">
+            <option v-for="z in zones.zones" :value="z.id">{{ z.name }}</option>
+          </select>
           <small v-if="frame" class="projection">
             {{ frame.grid.dx }} m　/　{{ frame.grid.projection || 'EPSG:' + frame.grid.epsg }}
           </small>
           <div v-if="busy || error" class="shade" role="status">
             <span>{{ error || '正在配对各期像元…' }}</span>
-            <button v-if="error" class="primary" @click="input.showModal()">重新导入</button>
+            <button v-if="error" class="primary" @click="showImport">重新导入</button>
           </div>
         </div>
         <YearStrip :dates="dates" :period="selectedYears" @change="setPeriod" />
@@ -388,13 +550,16 @@ function download(type) {
           </div>
           <div class="amount">
             {{ unit(changed) }}
-            <span>公顷</span>
+            <span>{{ settings.unit }}</span>
           </div>
           <div class="meta">
             <template v-if="annual">有效像元 {{ number(count) }} 个</template>
             <template v-else>
               <strong>{{ percent(changed, denominator) }}</strong>
-              <span>{{ three ? '所选有效区' : '两期共同有效区' }} {{ unit(denominator) }} 公顷</span>
+              <span
+                >{{ three ? '所选有效区' : '两期共同有效区' }} {{ unit(denominator) }}
+                {{ settings.unit }}</span
+              >
             </template>
           </div>
         </div>
@@ -409,7 +574,7 @@ function download(type) {
           </div>
           <div class="split selected" v-if="selected">
             <strong>{{ selected.name }}</strong>
-            <strong>{{ unit(selected.count) }} 公顷</strong>
+            <strong>{{ unit(selected.count) }} {{ settings.unit }}</strong>
           </div>
           <div class="stack" v-if="count">
             <i
@@ -425,7 +590,7 @@ function download(type) {
           </div>
           <div class="rank-row heads">
             <span>{{ mode === 'transfer' ? '初期 → 末期' : three ? '模式' : '地类' }}</span>
-            <span>面积 / 公顷</span>
+            <span>面积 / {{ settings.unit }}</span>
             <span>{{ mode === 'transfer' ? '贡献率' : '占比' }}</span>
           </div>
         </div>
@@ -461,13 +626,11 @@ function download(type) {
               <i></i>
               未变区域
             </span>
-            <span>{{ unit(result.total - result.changed) }} 公顷</span>
+            <span>{{ unit(result.total - result.changed) }} {{ settings.unit }}</span>
           </div>
           <p v-if="annual">占比以该年全部有效面积为分母。</p>
           <p v-else-if="three">相同字母表示同一地类。占比按所选初期地类在三期均有效的面积计算。</p>
-          <p v-else-if="mode === 'transfer'">
-            贡献率按全部变化面积计算。{{ rows.length > 10 ? '前十项单独着色，其余为灰蓝色。' : '' }}
-          </p>
+          <p v-else-if="mode === 'transfer'">贡献率按全部变化面积计算。同一方向跨期保持配色。</p>
           <p v-else>
             按{{ mode === 'gain' ? '末期地类汇总新增' : '初期地类汇总减少' }}面积，占比以全部变化面积为分母。
           </p>
@@ -476,11 +639,35 @@ function download(type) {
           <p v-else-if="project.sample">公开分类产品，未经本地独立验证。</p>
         </footer>
       </aside>
+      <Research
+        v-if="frame"
+        ref="lab"
+        :project="project"
+        :frame="frame"
+        :zones="zones"
+        :zone="zone"
+        :settings="settings"
+        :years="selectedYears"
+        :mode="mode"
+        :items="ordered"
+        :unit="settings.unit"
+        :area="area"
+        :region="region"
+        :save-status="saveStatus"
+        :focus="focus"
+        :start="start"
+        @change="change"
+        @scope="zone = $event"
+        @zones="useZones"
+        @raster="saveRaster"
+      />
       <AnalysisTable
         v-if="frame"
         ref="table"
         :result="result"
         :area="area"
+        :unit="settings.unit"
+        :region="region"
         :years="[first, last]"
         :classes="classes"
         @select="
@@ -492,14 +679,24 @@ function download(type) {
       />
     </main>
     <dialog v-if="project" ref="input" class="land-dialog">
-      <ProjectInput closable @apply="openProject" @close="input.close()" />
+      <ProjectInput
+        closable
+        ref="importPanel"
+        :active="project"
+        @apply="openProject"
+        @close="input.close()"
+      />
     </dialog>
     <dialog ref="about" class="land-dialog about">
       <div class="split">
         <h2>土地利用变化图谱</h2>
         <button aria-label="关闭" @click="about.close()"><AtlasIcon name="close" /></button>
       </div>
-      <p>版本 {{ version }}</p>
+      <p>版本 {{ version }} · 正式版</p>
+      <p>
+        <a href="https://github.com/yuanzhibx/LandAtlas" target="_blank" rel="noopener">使用说明与离线版</a
+        >　<a v-if="online" href="/">返回个人主页</a>
+      </p>
       <template v-if="project?.region">
         <h3>{{ project.name }} · 林业分区示例</h3>
         <p>
@@ -518,7 +715,7 @@ function download(type) {
       </template>
       <p>导入网格已对齐的多期影像，按像元统计地类转移。面积按投影平面计算，建议使用等面积投影。</p>
       <p>
-        在时间轴拖动圆点或选择年份，点击列表或地图高亮对应区域。刷新或切换项目会清除当前数据，请提前导出所需成果。
+        在时间轴拖动圆点或选择年份，点击列表或地图高亮对应区域。在研究工具中分析连续变化、对比分区或下载完整项目。标注和原始文件仅在本机处理。
       </p>
     </dialog>
   </div>

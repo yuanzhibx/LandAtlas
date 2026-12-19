@@ -7,7 +7,7 @@ export function paint(result, b, mode, items, focus, n, start, windowed = false)
   const keep = rgba('#d7dfdb'),
     other = rgba('#87989e')
   const colors = new Map(items.map((x) => [x.key, rgba(x.color)]))
-  if (mode === 'pattern' && focus === 0) colors.set(0, rgba('#386478'))
+  if (mode === 'pattern' && focus === 0 && colors.get(0) === keep) colors.set(0, rgba('#386478'))
   const colorByPair = new Map()
   for (const [key] of result.cells) {
     const i = Math.floor(key / n),
@@ -25,6 +25,7 @@ export function paint(result, b, mode, items, focus, n, start, windowed = false)
   }
   // 大范围图谱只给可见像元查色，统计仍使用全部原始像元。
   function at(k) {
+    if (result.keys[k] < 0) return 0
     if (mode === 'annual' || mode === 'pattern') {
       const id = mode === 'annual' ? b[k] : result.types[k]
       if (id < 0) return 0

@@ -2,6 +2,12 @@
 const images = import.meta.glob('./sample.local/*.tif', { query: '?url', import: 'default', eager: true })
 const region = import.meta.glob('./sample.local/region.json', { eager: true, import: 'default' })
 export const sampleInfo = region['./sample.local/region.json'] ?? {}
+const boundaries = import.meta.glob('./sample.local/*.geojson', {
+  query: '?raw',
+  eager: true,
+  import: 'default',
+})
+if (Object.keys(boundaries).length) sampleInfo.zones = JSON.parse(Object.values(boundaries)[0])
 export const sampleName = sampleInfo.name || '本地样区'
 const prefix = sampleInfo.product === 'CLCD' ? 'CLCD' : 'GLC_FCS30D'
 export const sample = Object.fromEntries(
