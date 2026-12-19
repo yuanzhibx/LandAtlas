@@ -1,5 +1,4 @@
 import { createApp } from 'vue'
-import App from './App.vue'
-import './style.css'
+import LandAtlas from './land/LandAtlas.vue'
 
-createApp(App).mount('#app')
+createApp(LandAtlas).mount('#app')

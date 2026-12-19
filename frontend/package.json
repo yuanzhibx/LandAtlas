@@ -1,20 +1,20 @@
 {
-  "name": "salinity-atlas",
-  "version": "2.0.0-alpha.1",
+  "name": "land-atlas",
+  "version": "2.0.0-alpha.2",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "build:pages": "vite build --mode pages --base /soil/ --outDir dist-pages && python3 ../scripts/export_pages.py dist-pages"
+    "test": "node --test tests/*.test.js",
+    "build:offline": "node build-offline.js"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
   "dependencies": {
     "geotiff": "3.1.0-beta.0",
-    "ol": "10.11.0",
     "vue": "^3.5.0"
   },
   "devDependencies": {
