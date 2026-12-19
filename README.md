@@ -2,7 +2,7 @@
 
 在浏览器中导入多期 GeoTIFF，查看地类分布、转移方向、涨落势和三期变化模式，导出地图及统计表。
 
-[下载单文件离线版](https://github.com/yuanzhibx/SalinityAtlas/releases/download/v2.0.0-alpha.2/LandAtlas-v2.0.0-alpha.2.html) · [版本说明](https://github.com/yuanzhibx/SalinityAtlas/releases/tag/v2.0.0-alpha.2)
+[下载单文件离线版](https://github.com/yuanzhibx/LandAtlas/releases/download/v2.0.0-alpha.2/LandAtlas-v2.0.0-alpha.2.html) · [版本说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0-alpha.2)
 
 ## 快速使用
 
@@ -56,4 +56,4 @@ npm run dev
 
 ## 版本变化
 
-Alpha 2 聚焦土地利用图谱，统一分析入口、时间轴和导出操作，调整桌面与窄屏布局。新版已移除山东盐渍化专题、专用数据管理及后端。历史版本可在 [V2.0 Alpha 1](https://github.com/yuanzhibx/SalinityAtlas/releases/tag/v2.0.0-alpha.1) 查看。
+Alpha 2 聚焦土地利用图谱，统一分析入口、时间轴和导出操作，调整桌面与窄屏布局。新版已移除山东盐渍化专题、专用数据管理及后端。历史版本可在 [V2.0 Alpha 1](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0-alpha.1) 查看。
