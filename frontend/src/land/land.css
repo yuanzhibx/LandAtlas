@@ -530,7 +530,7 @@ select:hover {
 }
 .rank-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 78px 61px;
+  grid-template-columns: minmax(0, 1fr) 98px 61px;
   gap: 7px;
   align-items: center;
   text-align: right;
@@ -1044,7 +1044,7 @@ td button:hover:not(:disabled) {
     font-size: 12px;
   }
   .rank-row {
-    grid-template-columns: minmax(0, 1fr) 72px 55px;
+    grid-template-columns: minmax(0, 1fr) 90px 55px;
     gap: 5px;
   }
   .amount {
@@ -1083,3 +1083,13 @@ td button:hover:not(:disabled) {
     transition: none;
   }
 }
+
+.clcd-option {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  margin-top: 16px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.clcd-option input { margin: 0; accent-color: var(--sea); }

@@ -1,10 +1,20 @@
-# 土地利用变化图谱 · V2.0 Alpha 2
+# 土地利用变化图谱 · V2.0 Alpha 3
 
 在浏览器中导入多期 GeoTIFF，查看地类分布、转移方向、涨落势和三期变化模式，导出地图及统计表。
 
-[下载单文件离线版](https://github.com/yuanzhibx/LandAtlas/releases/download/v2.0.0-alpha.2/LandAtlas-v2.0.0-alpha.2.html) · [版本说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0-alpha.2)
+[下载单文件离线版](https://github.com/yuanzhibx/LandAtlas/releases/download/v2.0.0-alpha.3/LandAtlas-v2.0.0-alpha.3.html) · [版本说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0-alpha.3)
 
-## 快速使用
+## CLCD 大范围图谱
+
+Alpha 3 针对鲁北滨海平原 2000—2025 年的 26 期数据优化了读图和统计。**公开版不内置研究区数据**，可选择其他区域的同规格切片。
+
+1. 准备至少两期 [CLCD 年度土地覆盖数据](https://doi.org/10.5281/zenodo.18180184)。选择原生 Albers 投影的版本，将各年度裁剪到相同范围和网格。每期保存为一张 30 米、单波段、无符号 8 位 GeoTIFF，NoData 为 0。文件名建议包含年份，例如 `CLCD_2000.tif`。
+2. 打开 HTML，在「导入分类成果」下勾选「CLCD 年度分类图」，填写研究区名称，选择全部年度文件，核对年份并点击「生成图谱」。
+3. CLCD 模式按 1 至 9 依次识别耕地、林地、灌木地、草地、水体、冰雪、裸地、不透水面、湿地。不透水面不能直接等同于法定建设用地，耕地也未区分灌溉类型。
+
+每期最多 6000 万像元。程序先检查投影和网格，再按需解码，最多缓存三期。显示仅渲染当前视口，面积统计和矩阵始终基于完整有效网格。原生投影采用 WGS 84、水平方向单位为米，标准纬线 25° 和 47°，中央经线 105°，原点纬度、假东和假北均为 0。图中的 N 表示网格北。不要直接导入超过上限的全国或整省影像。
+
+## 通用 GeoTIFF 快速使用
 
 1. 下载 HTML 文件，用桌面浏览器打开。所有分析在本机完成，离线版不含研究样区、论文或样本。
 2. 在「导入分类成果」中选择或拖入至少两期单波段整数 GeoTIFF。核对研究区名、每个文件对应的年份，再点「读取影像」。
@@ -26,7 +36,7 @@
 
 「转移矩阵」提供面积矩阵、按初期地类归一化的转移概率，以及保持、新增、减少、净变化和年动态度。行表示初期，列表示末期，对角线表示保持。年动态度为净变化除以初期面积及相隔年数，初期面积为零时比例显示为「—」。
 
-## 数据要求
+## 通用导入的数据要求
 
 - 各期网格原点、投影、栅格尺寸、分辨率和波段数须一致。使用带已知 EPSG 编号、北向上、坐标单位为米的投影栅格。建议先转为等面积投影并裁剪到研究区。
 - 面积按投影平面的像元面积折算为公顷。栅格应正确标记 NoData，零值可以是有效地类。
@@ -50,10 +60,12 @@ npm test
 npm run dev
 ```
 
-打开 [本地页面](http://127.0.0.1:5173/)。运行 `npm run build` 生成静态站点，使用 `npm run preview` 预览。运行 `npm run build:offline` 生成 `dist/LandAtlas-v2.0.0-alpha.2.html`。常规构建会重建 dist 目录，如需两种产物请最后构建离线版。
+打开 [本地页面](http://127.0.0.1:5173/)。运行 `npm run build` 生成静态站点，使用 `npm run preview` 预览。运行 `npm run build:offline` 生成 `dist/LandAtlas-v2.0.0-alpha.3.html`。常规构建会重建 dist 目录，如需两种产物请最后构建离线版。
 
-本地开发时可选用 `src/land/sample.local/` 下已对齐的 GLC_FCS30D 年度切片。该目录不纳入 Git。常规站点构建会使用本地配置的切片，离线打包会明确排除该目录。公开发布请使用干净检出目录。
+本地开发服务器可使用 `src/land/sample.local/` 下的示例数据与配置。此目录不纳入 Git，标准站点及单文件离线构建均排除该目录。
 
 ## 版本变化
 
-Alpha 2 聚焦土地利用图谱，统一分析入口、时间轴和导出操作，调整桌面与窄屏布局。新版已移除山东盐渍化专题、专用数据管理及后端。历史版本可在 [V2.0 Alpha 1](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0-alpha.1) 查看。
+[V2.0 Alpha 3](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0-alpha.3) 新增 CLCD 导入和大范围按视口绘制，优化配对编码内存占用、26 期时间轴和移动端统计布局。
+
+[V2.0 Alpha 2](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0-alpha.2) 聚焦土地利用图谱，统一分析入口、时间轴和导出操作，调整桌面与窄屏布局。新版已移除山东盐渍化专题、专用数据管理及后端。历史版本可在 [V2.0 Alpha 1](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0-alpha.1) 查看。

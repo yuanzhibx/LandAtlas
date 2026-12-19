@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch, onMounted, onUnmounted, computed } from 'vue'
 import { download } from './analysis'
+import { renderWindow } from './colors'
 const props = defineProps(['grid', 'pixels', 'title', 'source', 'legend', 'inspect', 'samples'])
 const emit = defineEmits(['pick'])
 const board = ref(),
@@ -40,17 +41,53 @@ const style = computed(() => ({
   left: (size.value[0] - props.grid.w * fit.value) / 2 + offset.value[0] + 'px',
   top: (size.value[1] - props.grid.h * fit.value) / 2 + offset.value[1] + shift.value + 'px',
 }))
+const windowed = computed(() => Boolean(props.pixels?.colorAt))
+function fillCanvas(c, width, height, rgba) {
+  if (c.width !== width) c.width = width
+  if (c.height !== height) c.height = height
+  const data = new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength)
+  c.getContext('2d').putImageData(new ImageData(data, width, height), 0, 0)
+}
 function draw() {
   const c = canvas.value,
     { w, h } = props.grid
   if (!c || !props.pixels) return
-  c.width = w
-  c.height = h
-  const ctx = c.getContext('2d'),
-    image = ctx.createImageData(w, h)
-  new Uint32Array(image.data.buffer).set(props.pixels)
-  ctx.putImageData(image, 0, 0)
+  if (!windowed.value) {
+    c.removeAttribute('style')
+    fillCanvas(c, w, h, props.pixels)
+    return
+  }
+  // 将当前视口映射回原始网格，避免创建五千万像素的 RGBA 副本。
+  const [vw, vh] = size.value
+  if (!vw || !vh) return
+  const scale = fit.value
+  const left = (vw - w * scale) / 2 + offset.value[0]
+  const top = (vh - h * scale) / 2 + offset.value[1] + shift.value
+  const ratio = Math.min(2, Math.sqrt(6000000 / (vw * vh)))
+  const width = Math.max(1, Math.round(vw * ratio)),
+    height = Math.max(1, Math.round(vh * ratio))
+  Object.assign(c.style, {
+    position: 'absolute',
+    left: -left + 'px',
+    top: -top + 'px',
+    width: vw + 'px',
+    height: vh + 'px',
+  })
+  fillCanvas(
+    c,
+    width,
+    height,
+    renderWindow(props.pixels, props.grid, width, height, -left / scale, -top / scale, vw / scale, vh / scale),
+  )
 }
+let pendingDraw
+watch([zoom, offset, size], () => {
+  if (!windowed.value || pendingDraw) return
+  pendingDraw = requestAnimationFrame(() => {
+    pendingDraw = null
+    draw()
+  })
+})
 function reset() {
   zoom.value = 1
   offset.value = [0, 0]
@@ -73,7 +110,7 @@ function resize(factor, e) {
   if (z === 1) reset()
 }
 function point(e) {
-  const rect = canvas.value.getBoundingClientRect()
+  const rect = canvas.value.parentElement.getBoundingClientRect()
   const x = Math.floor(((e.clientX - rect.left) / rect.width) * props.grid.w),
     y = Math.floor(((e.clientY - rect.top) / rect.height) * props.grid.h)
   return x >= 0 && x < props.grid.w && y >= 0 && y < props.grid.h ? y * props.grid.w + x : -1
@@ -118,7 +155,10 @@ watch(
   { flush: 'post' },
 )
 watch(() => props.grid, reset)
-onUnmounted(() => observer?.disconnect())
+onUnmounted(() => {
+  observer?.disconnect()
+  cancelAnimationFrame(pendingDraw)
+})
 function save() {
   const c = document.createElement('canvas'),
     ctx = c.getContext('2d')
@@ -132,7 +172,15 @@ function save() {
   ctx.font = 'bold 64px sans-serif'
   ctx.fillText(props.title, 110, 125, 2760)
   ctx.imageSmoothingEnabled = false
-  ctx.drawImage(canvas.value, 1085 - (f * w) / 2, c.height / 2 - (f * h) / 2, w * f, h * f)
+  // 导出完整网格，不随当前视口裁切。
+  let source = canvas.value
+  if (windowed.value) {
+    source = document.createElement('canvas')
+    const width = Math.round(w * f),
+      height = Math.round(h * f)
+    fillCanvas(source, width, height, renderWindow(props.pixels, props.grid, width, height, 0, 0, w, h))
+  }
+  ctx.drawImage(source, 1085 - (f * w) / 2, c.height / 2 - (f * h) / 2, w * f, h * f)
   ctx.font = 'bold 42px sans-serif'
   ctx.fillText('N', 2000, 255)
   ctx.beginPath()
@@ -156,7 +204,14 @@ function save() {
   ctx.font = '30px sans-serif'
   ctx.fillText((metres >= 1000 ? metres / 1000 + ' km' : metres + ' m') + '（投影距离）', 110, c.height - 160)
   ctx.fillText(
-    props.source + '    EPSG:' + epsg + '    ' + dx + ' m × ' + Math.abs(props.grid.dy) + ' m',
+    props.source +
+      '    ' +
+      (props.grid.projection ? props.grid.projection + ' · 网格北' : 'EPSG:' + epsg) +
+      '    ' +
+      dx +
+      ' m × ' +
+      Math.abs(props.grid.dy) +
+      ' m',
     110,
     c.height - 65,
     2800,
@@ -201,7 +256,7 @@ defineExpose({ save, reset })
       <b :style="{ width: scale.width + 'px' }"></b>
       {{ scale.label }}
     </div>
-    <div class="tools" @pointerdown.stop>
+    <div class="tools" :class="{ regional: grid.projection }" @pointerdown.stop>
       <button title="放大" @click="resize(1.5)">+</button>
       <button title="缩小" @click="resize(1 / 1.5)">−</button>
       <button title="恢复全图" @click="reset">
@@ -333,6 +388,11 @@ output {
   .tools {
     bottom: 10px;
     right: 10px;
+  }
+  .tools.regional {
+    bottom: 50px;
+    left: 12px;
+    right: auto;
   }
   .tools button {
     width: 32px;

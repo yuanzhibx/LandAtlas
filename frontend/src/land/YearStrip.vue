@@ -16,7 +16,7 @@ const max = computed(() => props.dates.length - 1)
 const pos = (i) => (100 * i) / max.value + '%'
 const lower = (i) => (i === 0 ? 0 : indices.value[i - 1] + 1)
 const upper = (i) => (i === indices.value.length - 1 ? max.value : indices.value[i + 1] - 1)
-const steps = computed(() => Math.max(1, Math.ceil(max.value / 7)))
+const steps = computed(() => (max.value === 25 ? 5 : Math.max(1, Math.ceil(max.value / 7))))
 
 function cancel() {
   preview.value = null

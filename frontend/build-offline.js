@@ -1,22 +1,10 @@
 // 将发布版打包为可直接打开的单个 HTML，离线版不读取本地研究样区。
-import { build, normalizePath } from 'vite'
-import { fileURLToPath } from 'node:url'
+import { build } from 'vite'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
 const { version } = JSON.parse(await readFile('package.json', 'utf8'))
-const localSample = normalizePath(fileURLToPath(new URL('./src/land/localSample.js', import.meta.url)))
 const { output } = await build({
   mode: 'offline',
-  // 在 Vite 展开文件列表之前隔离本地数据，避免打包任何样区文件。
-  plugins: [
-    {
-      name: 'omit-local-sample',
-      enforce: 'pre',
-      load(id) {
-        if (id === localSample) return "export const sample = {}, sampleName = ''"
-      },
-    },
-  ],
   build: {
     write: false,
     assetsInlineLimit: 8192,
@@ -41,7 +29,11 @@ const html = template
     '<script type="module" src="/src/main.js"></script>',
     () => '<script type="module">' + js.code.replace(/<\/script/gi, '<\\/script') + '</script>',
   )
-if (html.includes('src="/src/') || html.includes('GLC_FCS30D_')) {
+if (
+  html.includes('src="/src/') ||
+  html.includes('GLC_FCS30D_') ||
+  /CLCD_\d{4}\.tif|data:image\/tiff;base64/i.test(html)
+) {
   throw Error('请检查离线入口与示例数据隔离。')
 }
 const file = 'dist/LandAtlas-v' + version + '.html'

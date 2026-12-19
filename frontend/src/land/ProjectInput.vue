@@ -1,6 +1,7 @@
 <script setup>
 import { ref, shallowRef, computed, watch } from 'vue'
 import { readTif, demo, years, sampleName } from './raster'
+import { openClcd } from './clcd.js'
 import { palette, classifyGrid, percent } from './analysis'
 import MapSheet from './MapSheet.vue'
 import AtlasIcon from './AtlasIcon.vue'
@@ -8,6 +9,7 @@ import AtlasIcon from './AtlasIcon.vue'
 defineProps({ closable: Boolean })
 const over = ref(false)
 const emit = defineEmits(['apply', 'close'])
+const clcd = ref(false)
 const raw = ref(false),
   name = ref('我的研究区'),
   files = ref([]),
@@ -41,7 +43,10 @@ function clear() {
   error.value = ''
   if (input.value) input.value.value = ''
 }
-watch(raw, clear)
+watch(raw, () => {
+  clcd.value = false
+  clear()
+})
 watch(
   [classes, samples, name],
   () => {
@@ -99,6 +104,12 @@ async function read() {
       dates.some((y) => !Number.isInteger(y) || y < 1 || y > 9999)
     )
       throw Error('请至少选择两期影像并填写不同的整数年份。')
+    if (clcd.value && !raw.value) {
+      const project = await openClcd(name.value, files.value)
+      emit('apply', project)
+      clear()
+      return
+    }
     const frames = [],
       values = new Set()
     for (const { file, year } of [...files.value].sort((a, b) => a.year - b.year)) {
@@ -252,7 +263,15 @@ function apply() {
       </button>
     </div>
     <p v-if="raw" class="warning">实验功能使用最小距离分类。请先统一波段顺序和量纲，分类结果需独立验证。</p>
-    <p v-if="!ready">
+    <label v-if="!raw && !ready" class="clcd-option">
+      <input type="checkbox" v-model="clcd" :disabled="busy" />
+      CLCD 年度分类图（原生 Albers 投影）
+    </label>
+    <p v-if="clcd && !ready">
+      选择至少两期裁剪到相同网格的 30 米 GeoTIFF。自动识别九类地表覆盖，0 为无数据，单期最多 6000
+      万像元。请核对年份。
+    </p>
+    <p v-else-if="!ready">
       选择至少两期{{ raw ? '多波段影像' : '单波段整数分类图' }}。各期投影和网格须一致，坐标单位为米，单期最多
       1600 万像元。
     </p>
@@ -292,11 +311,9 @@ function apply() {
       </div>
       <p>只在本机处理。刷新或切换项目后，导入结果将清除。</p>
       <div class="split submit">
-        <button v-if="years.length > 1" :disabled="busy" @click="openSample">
-          载入{{ sampleName }}示例
-        </button>
+        <button v-if="years.length > 1" :disabled="busy" @click="openSample">载入{{ sampleName }}示例</button>
         <button class="primary" :disabled="busy || !files.length" @click="read">
-          {{ busy ? '读取中…' : '读取影像' }}
+          {{ busy ? '读取中…' : clcd ? '生成图谱' : '读取影像' }}
           <AtlasIcon name="arrow" />
         </button>
       </div>

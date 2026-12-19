@@ -168,7 +168,16 @@ const changed = computed(() =>
 )
 const pixels = computed(() =>
   frame.value && !busy.value
-    ? paint(result.value, frame.value.b, mode.value, rows.value, focus.value, classes.value.length, start.value)
+    ? paint(
+        result.value,
+        frame.value.b,
+        mode.value,
+        rows.value,
+        focus.value,
+        classes.value.length,
+        start.value,
+        Boolean(project.value.clcd),
+      )
     : null,
 )
 const legend = computed(() => {
@@ -334,7 +343,7 @@ function download(type) {
             :inspect="inspect"
             :title="mapTitle"
             :legend="legend"
-            :source="project.source"
+            :source="project.region ? project.source + ' · ' + project.region.boundary : project.source"
             @pick="pick"
           />
           <div class="dataset">
@@ -344,7 +353,9 @@ function download(type) {
             </h1>
             <small>{{ project.source }} · {{ dates.length }} 期</small>
           </div>
-          <small v-if="frame" class="projection">{{ frame.grid.dx }} m　/　EPSG:{{ frame.grid.epsg }}</small>
+          <small v-if="frame" class="projection">
+            {{ frame.grid.dx }} m　/　{{ frame.grid.projection || 'EPSG:' + frame.grid.epsg }}
+          </small>
           <div v-if="busy || error" class="shade" role="status">
             <span>{{ error || '正在配对各期像元…' }}</span>
             <button v-if="error" class="primary" @click="input.showModal()">重新导入</button>
@@ -460,7 +471,9 @@ function download(type) {
           <p v-else>
             按{{ mode === 'gain' ? '末期地类汇总新增' : '初期地类汇总减少' }}面积，占比以全部变化面积为分母。
           </p>
-          <p v-if="project.sample">公开分类产品，未经本地独立验证。</p>
+          <p v-if="project.region">{{ project.region.boundary }} 固定县界 · 未经本地独立验证</p>
+          <p v-else-if="project.clcd">CLCD 九类 · 0 为无数据 · 按有效像元统计</p>
+          <p v-else-if="project.sample">公开分类产品，未经本地独立验证。</p>
         </footer>
       </aside>
       <AnalysisTable
@@ -487,6 +500,22 @@ function download(type) {
         <button aria-label="关闭" @click="about.close()"><AtlasIcon name="close" /></button>
       </div>
       <p>版本 {{ version }}</p>
+      <template v-if="project?.region">
+        <h3>{{ project.name }} · 林业分区示例</h3>
+        <p>
+          {{ project.region.standard }}，以 {{ project.region.boundary }} 的 16
+          个县区作为全部年份的固定统计范围。
+        </p>
+        <p>{{ project.region.counties.join('、') }}。</p>
+        <p>
+          数据来源：Yang 和 Huang（10.5281/zenodo.18180184），Cheng 等（10.5281/zenodo.22179207）。均为 CC BY
+          4.0，本例按固定县界裁剪。
+        </p>
+        <p>
+          CLCD 年度土地覆盖，{{ dates[0] }}—{{ dates.at(-1) }} 年。原生 30 米 Albers 等积网格，N
+          表示网格北。耕地不细分灌溉类型，缺测像元不参与统计。
+        </p>
+      </template>
       <p>导入网格已对齐的多期影像，按像元统计地类转移。面积按投影平面计算，建议使用等面积投影。</p>
       <p>
         在时间轴拖动圆点或选择年份，点击列表或地图高亮对应区域。刷新或切换项目会清除当前数据，请提前导出所需成果。

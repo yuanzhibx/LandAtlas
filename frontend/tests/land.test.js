@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { analyze, classifyGrid, percent } from '../src/land/analysis.js'
-import { paint, rgba } from '../src/land/colors.js'
+import { paint, rgba, renderWindow } from '../src/land/colors.js'
 
 const classes = [
   { code: 0, name: '林地', values: [0] },
@@ -60,4 +60,33 @@ test('同一变化像元按末期地类显示涨势，按初期地类显示落�
   assert.deepEqual(draw('loss'), [colors[0], colors[0], keep, colors[2], 0])
   assert.deepEqual(draw('gain', 0), [keep, keep, keep, colors[0], 0])
   assert.deepEqual(draw('loss', 0), [colors[0], colors[0], keep, keep, 0])
+})
+
+test('窗口渲染与完整网格逐像元一致，缩放和平移不会改变统计', () => {
+  const a = [0, 0, 1, 1, 2, -1],
+    b = [1, 0, 2, 1, 0, 2],
+    m = [1, 2, 1, 1, 0, 1]
+  const grid = { w: 3, h: 2 }
+  const r = analyze(a, b, m, classes)
+  const entries = Array.from({ length: 9 }, (_, key) => ({ key, color: '#123456' }))
+  for (const mode of ['annual', 'transfer', 'gain', 'loss', 'pattern']) {
+    for (const focus of [null, 0, 1]) {
+      const args = [r, b, mode, entries, focus, 3, mode === 'pattern' ? 1 : -1]
+      const all = paint(...args),
+        windowed = paint(...args, true)
+      assert.deepEqual(renderWindow(windowed, grid, 3, 2, 0, 0, 3, 2), all)
+      assert.deepEqual([...renderWindow(windowed, grid, 4, 1, 1, 0, 2, 1)], [all[1], all[1], all[2], all[2]])
+      assert.deepEqual([...renderWindow(windowed, grid, 2, 1, -1, 1, 2, 1)], [0, all[3]])
+    }
+  }
+  assert.equal(r.total, 5)
+  assert.equal(r.changed, 3)
+})
+test('配对编码不会因小整数节省内存而溢出', () => {
+  for (const n of [9, 11, 12, 181, 182, 256, 257]) {
+    const dict = Array.from({ length: n }, (_, code) => ({ code, name: String(code) }))
+    const r = analyze([n - 1, 0, -1], [n - 1, n - 1, 0], null, dict)
+    assert.deepEqual([...r.keys], [n * n - 1, n - 1, -1])
+    assert.equal(r.cells.get(n * n - 1), 1)
+  }
 })

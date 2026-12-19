@@ -1,7 +1,8 @@
 import { fromArrayBuffer } from 'geotiff'
+import { readClcd } from './clcd.js'
 import { pilot, classifyGrid } from './analysis'
 
-import { sample, sampleName } from './localSample.js'
+import { sample, sampleName, sampleInfo } from './localSample.js'
 export { sampleName }
 export const years = Object.keys(sample)
   .map(Number)
@@ -43,18 +44,30 @@ export async function readTif(buffer, base, raw = false) {
   return { grid, layers, valid }
 }
 export function demo() {
+  const clcd = sampleInfo.product === 'CLCD'
+  if (clcd && (sampleInfo.classes?.length !== 9 || sampleInfo.classes.some((c, i) => c.code !== i + 1)))
+    throw Error('CLCD 分类字典应按编码 1 至 9 排列。')
   const cache = new Map()
   const project = {
     name: sampleName,
+    clcd,
     years,
-    classes: structuredClone(pilot),
-    source: 'GLC_FCS30D · GADM 4.1',
+    classes: structuredClone(clcd ? sampleInfo.classes : pilot),
+    grid: clcd ? { ...sampleInfo.grid, projection: sampleInfo.projection } : undefined,
+    region: clcd ? sampleInfo : null,
+    source: sampleInfo.source || 'GLC_FCS30D · GADM 4.1',
     sample: true,
   }
   project.load = async (year) => {
     if (cache.has(year)) return cache.get(year)
     const response = await fetch(sample[year])
     if (!response.ok) throw Error('本地示例影像读取失败')
+    if (clcd) {
+      const data = await readClcd(await response.arrayBuffer(), project.grid)
+      if (cache.size >= 3) cache.delete(cache.keys().next().value)
+      cache.set(year, data)
+      return data
+    }
     const { grid, values } = await readTif(await response.arrayBuffer(), project.grid)
     project.grid = grid
     for (let i = 0; i < values.length; i++) if (values[i] === 0 || values[i] === 250) values[i] = NaN

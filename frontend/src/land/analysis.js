@@ -31,13 +31,18 @@ export function analyze(a,b,m,classes) {
   const n=classes.length, cells=new Map(), from=new Float64Array(n), to=new Float64Array(n)
   const modes=[0,0,0,0,0], modesByClass=classes.map(()=>[0,0,0,0,0])
   let total=0, changed=0, missing=0
-  const keys=new Int32Array(a.length).fill(-1)
+  // 小型地类字典使用有符号字节保存配对编码，-1 专用于无效位置。
+  const PairIndex = n*n <= 128 ? Int8Array : n*n <= 32768 ? Int16Array : Int32Array
+  const keys=new PairIndex(a.length).fill(-1)
+  const counts=n<=256?new Uint32Array(n*n):null
   const types=m?new Int8Array(a.length).fill(-1):null
   for(let k=0;k<a.length;k++){
     const i=a[k],j=b[k]
     if(i<0||j<0){if(i!==j)missing++; continue}
     const key=i*n+j
-    keys[k]=key; cells.set(key,(cells.get(key)||0)+1)
+    keys[k]=key
+    if(counts) counts[key]++
+    else cells.set(key,(cells.get(key)||0)+1)
     total++;from[i]++;to[j]++
     if(i!==j)changed++
     if(m&&m[k]>=0){
@@ -45,6 +50,7 @@ export function analyze(a,b,m,classes) {
       types[k]=v; modes[v]++; modesByClass[i][v]++
     }
   }
+  if(counts) counts.forEach((v,k)=>{if(v)cells.set(k,v)})
   const sorted=[...cells].map(([key,count])=>{
     const i=Math.floor(key/n),j=key%n
     return {key,i,j,count,name:classes[i].name+' → '+classes[j].name}
