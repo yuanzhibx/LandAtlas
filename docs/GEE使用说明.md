@@ -1,10 +1,14 @@
-# LandAtlas V3.1.0 使用说明
+# LandAtlas V3.2.0 使用说明
 
 ## 启动与选择路线
 
-从 [GitHub Releases](https://github.com/yuanzhibx/LandAtlas/releases/tag/v3.1.0) 下载 **LandAtlas-v3.1.0.zip**，解压至可写目录，安装 Python 3.12。首次需联网安装依赖。若下载 Source code 或克隆仓库，还需用 Node.js 和 npm 构建前端，详见 [README](../README.md#开发与构建)。
+从 [GitHub Releases](https://github.com/yuanzhibx/LandAtlas/releases/tag/v3.2.0) 下载 **LandAtlas-v3.2.0.zip**，解压至可写目录，安装 Python 3.12。首次需联网安装依赖。若下载 Source code 或克隆仓库，还需用 Node.js 和 npm 构建前端，详见 [README](../README.md#开发与构建)。
 
 macOS 用户进入解压后的文件夹，双击 **启动LandAtlas.command**，打开 [LandAtlas](http://127.0.0.1:8765/)。服务只监听本机，保留启动窗口。按 Control+C 停止。若端口已占用，请先确认是否已有 LandAtlas 在运行。
+
+如本机已配置鲁北滨海平原样区，打开页面后会直接显示转移图谱。点击右上角「导入数据」可选择以下路线。公开安装包不含研究影像和县界，首次打开会显示导入页。
+
+更新时可将原来完整的 `frontend/src/land/sample.local/` 目录复制到新版的相同位置，保留 `region.json`、`boundary.geojson` 和各期 `CLCD_年份.tif`。重启本机服务后刷新页面即可。该目录仅供本机使用，无需重新构建前端。
 
 * **导入分类成果** 可直接选通用 GeoTIFF，或勾选 CLCD 原生切片。点「打开项目」读取既有 .atlas。此路线与 Google 登录无关。
 * **GEE 在线分类** 在同一个窗口中选择影像、标注、训练与验证。完成后直接进入图谱。

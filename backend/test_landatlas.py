@@ -1,5 +1,6 @@
 """离线回归。SDK 使用其自带的算法定义，不读取用户凭据。"""
 
+import json
 import tempfile
 import os
 import time
@@ -53,6 +54,26 @@ def plan():
             for i in range(6)
         ],
     )
+
+
+def test_local_sample(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "SAMPLE", tmp_path)
+    client = TestClient(app.app, base_url="http://127.0.0.1:8765")
+    url = "/api/local-sample"
+    assert client.get(url).json() is None
+    region = {"product": "CLCD", "years": [2000, 2025]}
+    zones = {"type": "FeatureCollection", "features": []}
+    (tmp_path / "region.json").write_text(json.dumps(region))
+    (tmp_path / "boundary.geojson").write_text(json.dumps(zones))
+    (tmp_path / "CLCD_2000.tif").write_bytes(b"first")
+    assert client.get(url).json() is None
+    (tmp_path / "CLCD_2025.tif").write_bytes(b"last")
+    assert client.get(url).json() == {**region, "zones": zones}
+    assert client.get(url + "/2000").content == b"first"
+    assert client.get(url + "/2025").content == b"last"
+    assert client.get(url + "/2024").status_code == 404
+    assert client.get(url + "/region.json").status_code == 422
+    assert client.get(url, headers={"sec-fetch-site": "cross-site"}).status_code == 403
 
 
 def test_local(plan):

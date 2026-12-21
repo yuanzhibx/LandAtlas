@@ -4,6 +4,7 @@ import { analyze, csv, number, percent, patterns } from './analysis'
 import { paint } from './colors'
 import MapSheet from './MapSheet.vue'
 import ProjectInput from './ProjectInput.vue'
+import { localSample, demo } from './raster'
 import Calculation from './Calculation.vue'
 import AnalysisTable from './AnalysisTable.vue'
 import './land.css'
@@ -266,6 +267,22 @@ watch([project, first, last, three, middle, annual, zone, zones], async () => {
   }
 })
 
+// 首屏直接使用本机样区，复用项目切换流程，避免覆盖用户的自动保存。
+const starting = ref(true)
+const sample = shallowRef(null)
+async function startAtlas() {
+  try {
+    sample.value = await localSample()
+    if (sample.value) openProject(demo(sample.value))
+  } catch (e) {
+    sample.value = null
+    console.warn('本机样区读取失败，已转到导入页。', e)
+  } finally {
+    starting.value = false
+  }
+}
+startAtlas()
+
 onUnmounted(() => {
   request++
 })
@@ -446,13 +463,13 @@ function download(type) {
           研究<span>工具</span>
         </button>
         <button class="import" aria-label="导入数据" @click="showImport">
-          <AtlasIcon name="import" />
+          <AtlasIcon name="download" />
           导入
           <span>数据</span>
         </button>
         <details ref="exportMenu" class="export">
           <summary aria-label="导出成果">
-            <AtlasIcon name="export" />
+            <AtlasIcon name="upload" />
             导出
             <span>成果</span>
             <AtlasIcon name="down" :size="14" />
@@ -490,7 +507,8 @@ function download(type) {
         关于软件
       </button>
     </header>
-    <main v-if="!project" class="welcome">
+    <main v-if="starting" class="shade" role="status">正在读取本机研究区…</main>
+    <main v-else-if="!project" class="welcome">
       <div class="cover">
         <img src="./cover.svg" alt="" />
         <h1>从多期影像到土地变化图谱</h1>
@@ -696,6 +714,7 @@ function download(type) {
         closable
         ref="importPanel"
         :active="project"
+        :sample="sample"
         @apply="openProject"
         @close="input.close()"
       />

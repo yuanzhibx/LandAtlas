@@ -2,11 +2,23 @@ import { fromArrayBuffer } from 'geotiff'
 import { readClcd } from './clcd.js'
 import { pilot, classifyGrid } from './analysis'
 
-import { sample, sampleName, sampleInfo } from './localSample.js'
-export { sampleName }
-export const years = Object.keys(sample)
-  .map(Number)
-  .sort((a, b) => a - b)
+import * as bundled from './localSample.js'
+
+export async function localSample() {
+  if (Object.keys(bundled.sample).length >= 2) return bundled
+  if (import.meta.env.MODE === 'offline' || !['127.0.0.1', 'localhost'].includes(location.hostname))
+    return null
+  const response = await fetch('/api/local-sample', { signal: AbortSignal.timeout(5000) })
+  if (!response.ok) return null
+  const info = await response.json()
+  if (!info) return null
+  return {
+    sampleInfo: info,
+    sampleName: info.name,
+    sample: Object.fromEntries(info.years.map((year) => [year, '/api/local-sample/' + year])),
+  }
+}
+
 export async function readTif(buffer, base, raw = false) {
   const tif = await fromArrayBuffer(buffer),
     im = await tif.getImage()
@@ -43,7 +55,8 @@ export async function readTif(buffer, base, raw = false) {
   }
   return { grid, layers, valid }
 }
-export function demo() {
+export function demo({ sample, sampleName, sampleInfo }) {
+  const years = Object.keys(sample).map(Number).sort((a, b) => a - b)
   const clcd = sampleInfo.product === 'CLCD'
   if (clcd && (sampleInfo.classes?.length !== 9 || sampleInfo.classes.some((c, i) => c.code !== i + 1)))
     throw Error('CLCD 分类字典应按编码 1 至 9 排列。')

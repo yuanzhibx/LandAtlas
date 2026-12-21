@@ -1,6 +1,6 @@
 <script setup>
 import { ref, shallowRef, computed, watch, onMounted, nextTick, defineAsyncComponent } from 'vue'
-import { readTif, demo, years, sampleName } from './raster'
+import { readTif, demo } from './raster'
 import { fileYear, yearIssues, fileIssue, rasterError } from './importChecks.js'
 import { openClcd } from './clcd.js'
 import { palette, classifyGrid } from './analysis'
@@ -24,7 +24,7 @@ async function receive(bundle) {
     error.value=reason
   } else cloudWindow.value?.close()
 }
-const props = defineProps({ closable: Boolean, active: Object })
+const props = defineProps({ closable: Boolean, active: Object, sample: Object })
 const emit = defineEmits(['apply', 'close'])
 const raw = ref(false),
   clcd = ref(false),
@@ -580,7 +580,7 @@ async function prepare(auto = false) {
           @dragleave="over = false"
           @drop.prevent="choose($event.dataTransfer.files)"
         >
-          <AtlasIcon name="import" :size="26" /><strong>{{
+          <AtlasIcon name="upload" :size="26" /><strong>{{
             files.length ? '重新选择文件' : '选择或拖入 GeoTIFF 文件'
           }}</strong>
           <small>{{
@@ -602,13 +602,13 @@ async function prepare(auto = false) {
         <p v-if="message" ref="notice" role="alert">{{ message }}</p>
         <div class="bar submit">
           <button
-            v-if="years.length > 1"
+            v-if="sample"
             @click="($event) => {
               clear()
-              emit('apply', demo())
+              emit('apply', demo(sample))
             }"
           >
-            载入{{ sampleName }}示例
+            载入{{ sample.sampleName }}示例
           </button>
           <button class="primary" :disabled="!files.length || !!check" @click="read()">
             {{ clcd ? '生成图谱' : '读取影像' }}<AtlasIcon name="arrow" />
@@ -617,7 +617,6 @@ async function prepare(auto = false) {
         <input type="file" ref="archive" hidden accept=".atlas" @change="pickFile($event, 'project')" />
         <div class="bar">
           <button
-            v-if="years.length < 2"
             @click="($event) => {
               clear()
               emit('apply', example())

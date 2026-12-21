@@ -1,18 +1,23 @@
-# LandAtlas V3.1.0 · 土地利用变化图谱
+# LandAtlas V3.2.0 · 土地利用变化图谱
 
-[下载 LandAtlas v3.1.0](https://github.com/yuanzhibx/LandAtlas/releases/download/v3.1.0/LandAtlas-v3.1.0.zip) · [发行说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v3.1.0) · [启动与 GEE 授权](docs/GEE使用说明.md)
+[下载 LandAtlas v3.2.0](https://github.com/yuanzhibx/LandAtlas/releases/download/v3.2.0/LandAtlas-v3.2.0.zip) · [发行说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v3.2.0) · [启动与 GEE 授权](docs/GEE使用说明.md)
 
 ### 快速开始
 
-1. 下载并解压 `LandAtlas-v3.1.0.zip`，安装 Python 3.12。此包已包含构建好的前端，无需安装 Node.js。GitHub 自动生成的 Source code 需按下文「开发与构建」安装。
+1. 下载并解压 `LandAtlas-v3.2.0.zip`，安装 Python 3.12。此包已包含构建好的前端，无需安装 Node.js。GitHub 自动生成的 Source code 需按下文「开发与构建」安装。
 2. 在 macOS 双击 [启动LandAtlas.command](启动LandAtlas.command)。首次启动需联网安装 Python 依赖。其他系统可按[手动启动说明](docs/GEE使用说明.md)操作。
-3. 打开 [LandAtlas 本机版](http://127.0.0.1:8765/)，点击「体验模拟示例」即可查看图谱。仅在线分类需要自己的 Google 账号和已开通 Earth Engine 的项目。
+3. 打开 [LandAtlas 本机版](http://127.0.0.1:8765/)。本机已备好鲁北滨海平原数据时，默认显示 2000—2025 年转移图谱，点击右上角「导入数据」可切换项目。未配备样区数据时，进入导入页，可点击「体验模拟示例」。仅在线分类需要自己的 Google 账号和已开通 Earth Engine 的项目。
 
 **已有分类成果** 可离线导入分类栅格和旧版项目，继续使用转移矩阵、多期演变、分区统计和制图工具。**GEE 在线分类** 提供逐年影像筛选、地图标注、训练与验证、独立测试、分类栅格自动交接。原「影像监督分类」保留为本地兼容入口。GEE 预览和标注使用 OpenLayers，已验证的分类成果可按年发布到本机 GeoServer 并以 WMS 查看。
 
-V3.1.0 在本机运行，使用浏览器操作。发布包不含个人授权、任务记录、真实样本或研究栅格。原在线演示及单文件版仍为 V2.1.0。
+V3.2.0 在本机运行，使用浏览器操作。发布包不含个人授权、任务记录、真实样本或研究栅格。原在线演示及单文件版仍为 V2.1.0。
 
 [在线使用 V2.1.0](https://yuanzhibx.github.io/atlas/) · [下载 V2.1.0 单文件离线版](https://github.com/yuanzhibx/LandAtlas/releases/download/v2.1.0/LandAtlas-v2.1.0.html) · [版本说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.1.0)
+
+## V3.2.0 更新内容
+
+- 本机配有完整的鲁北滨海平原样区时，启动和刷新页面都会直接显示转移图谱。首次只读取首末两期影像，切换年份时按需加载。默认样区不会覆盖浏览器中已保存的项目。
+- 右上角「导入数据」使用向下箭头，「导出成果」使用向上箭头。点击「导入数据」可以打开其他项目、恢复已保存的项目或体验模拟示例。
 
 ## V3.1.0 更新内容
 

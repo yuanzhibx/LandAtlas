@@ -39,6 +39,7 @@ from .schema import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = ROOT / "frontend/src/land/sample.local"
 HOME = Path(os.getenv("LANDATLAS_HOME", Path.home() / ".landatlas"))
 HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
 HOME.chmod(0o700)
@@ -92,6 +93,36 @@ class Login(Model):
 def connected():
     require(state["connected"], "请先连接 Google Earth Engine。")
     return state["project"]
+
+
+# 研究区仅由本机服务按年份读取，不将影像或县界打入前端发布包。
+@app.get("/api/local-sample")
+def local_sample():
+    region = SAMPLE / "region.json"
+    boundary = SAMPLE / "boundary.geojson"
+    if not region.is_file() or not boundary.is_file():
+        return None
+    info = json.loads(region.read_text(encoding="utf-8"))
+    years = info.get("years", [])
+    if (
+        info.get("product") != "CLCD"
+        or len(years) < 2
+        or not all(
+            type(year) is int and (SAMPLE / f"CLCD_{year}.tif").is_file()
+            for year in years
+        )
+    ):
+        return None
+    info["zones"] = json.loads(boundary.read_text(encoding="utf-8"))
+    return info
+
+
+@app.get("/api/local-sample/{year}")
+def sample_image(year: int):
+    path = SAMPLE / f"CLCD_{year}.tif"
+    if not path.is_file():
+        return Response(status_code=404)
+    return FileResponse(path, media_type="image/tiff")
 
 
 @app.get("/api/status")
