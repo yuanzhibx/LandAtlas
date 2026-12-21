@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, shallowRef, watch, onUnmounted } from 'vue'
+import { ref, computed, shallowRef, watch, onUnmounted, defineAsyncComponent } from 'vue'
 import { analyze, csv, number, percent, patterns } from './analysis'
 import { paint } from './colors'
 import MapSheet from './MapSheet.vue'
@@ -16,7 +16,10 @@ import logo from './atlas.svg'
 import AtlasIcon from './AtlasIcon.vue'
 import YearStrip from './YearStrip.vue'
 import { fitPeriod } from './period'
-import { version } from '../../package.json'
+import { version } from './cloud/flow.js'
+
+const ResultMap = defineAsyncComponent(() => import('./cloud/ResultMap.vue'))
+const resultsOpen = ref(false)
 
 const online = location.hostname === 'yuanzhibx.github.io'
 const exportMenu = ref(),
@@ -472,6 +475,9 @@ function download(type) {
               <small>CSV</small>
             </button>
             <button :disabled="!canExport" @click="saveRaster">当前图层 <small>GeoTIFF</small></button>
+            <button v-if="project?.meta?.cloud?.records?.length" @click="exportMenu.open = false; resultsOpen = true">
+              分类成果地图 <small>GeoServer</small>
+            </button>
             <button :disabled="!canExport" @click="openLab('制图')">图例、尺寸与组合图</button>
             <button :disabled="!canExport" @click="openLab('批量')">批量统计与参数记录</button>
             <button :disabled="!canExport" @click="openLab('项目')">保存项目与精度报告</button>
@@ -694,6 +700,9 @@ function download(type) {
         @close="input.close()"
       />
     </dialog>
+    <ResultMap v-if="resultsOpen && project?.meta?.cloud" :cloud="project.meta.cloud"
+      :initial-year="last" @close="resultsOpen = false" />
+
     <dialog ref="about" class="land-dialog about">
       <div class="split">
         <h2>土地利用变化图谱</h2>

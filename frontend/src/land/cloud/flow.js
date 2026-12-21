@@ -1,6 +1,8 @@
+import packageInfo from '../../../package.json' with { type: 'json' }
 import { plain } from '../archive.js'
 import { yearIssues, fileIssue } from '../importChecks.js'
 
+export const version = packageInfo.version
 export const stages = ['preview', 'validate', 'test', 'export']
 export const stepNames = { preview: '影像预览', validate: '训练与验证', test: '独立测试', export: '分类回传' }
 export const roles = { train: '训练', valid: '验证', test: '独立测试' }
@@ -144,7 +146,7 @@ export async function handoff(plan, runs, name, fetchFile = api) {
       clcd: false,
       classes: plan.classes.map((c) => ({ ...c, mapping: String(c.code) })),
       samples: [],
-      cloud: plain({ version: '3.0.0', plan, records, noData: 0 }),
+      cloud: plain({ version, plan, records, noData: 0 }),
     },
   }
 }

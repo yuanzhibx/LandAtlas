@@ -1,8 +1,8 @@
-# LandAtlas V3.0.0 使用说明
+# LandAtlas V3.1.0 使用说明
 
 ## 启动与选择路线
 
-从 [GitHub Releases](https://github.com/yuanzhibx/LandAtlas/releases/tag/v3.0.0) 下载 **LandAtlas-v3.0.0.zip**，解压至可写目录，安装 Python 3.12。首次需联网安装依赖。若下载 Source code 或克隆仓库，还需用 Node.js 和 npm 构建前端，详见 [README](../README.md#开发与构建)。
+从 [GitHub Releases](https://github.com/yuanzhibx/LandAtlas/releases/tag/v3.1.0) 下载 **LandAtlas-v3.1.0.zip**，解压至可写目录，安装 Python 3.12。首次需联网安装依赖。若下载 Source code 或克隆仓库，还需用 Node.js 和 npm 构建前端，详见 [README](../README.md#开发与构建)。
 
 macOS 用户进入解压后的文件夹，双击 **启动LandAtlas.command**，打开 [LandAtlas](http://127.0.0.1:8765/)。服务只监听本机，保留启动窗口。按 Control+C 停止。若端口已占用，请先确认是否已有 LandAtlas 在运行。
 
@@ -52,6 +52,20 @@ py -3.12 -m venv .venv
 5. 确认模型后再点「验证通过，运行独立测试」。训练、验证、测试均需要各类别有有效标注。没有测试样本时只出验证报告，不能完成正式交接。已使用测试集后再调参，必须更换测试地块。本机记录只能帮助识别已登记的重复地块，不能证明样本具备独立性与代表性。
 6. 所有年份测试完成后，核对年份、编码和范围，点「确认分类结果并生成图谱」。程序按网格分块接收分类值，在本机封装并复核年度单波段 GeoTIFF，随后复用通用入口分析。状态列可取消或重试，正在处理的远端请求可能在返回后才停止。服务中断后重新启动并连接，恢复进度，重试失败年份。
 7. 在「研究工具 → 项目」下载完整项目和参数，导出验证、测试精度表。分类图、字典、样本几何、来源、算法参数与报告包含在 .atlas 中，项目未加密，请审慎分享。断开互联网后，保留本机服务并用「打开项目」重开。备份草稿 JSON 可用于继续编辑；它不含分类栅格。可在原浏览器恢复最近的任务，也可导入草稿重新查询、训练。若已打开含云端记录的项目，进入「导入数据 → GEE 在线分类 → 载入当前项目参数与样本」，确认后可继续编辑。此操作不会自动向 GEE 提交项目。
+
+## 用 GeoServer 查看分类成果
+
+GEE 工作区使用 OpenLayers 做影像预览和样本标注，预览仍从 Earth Engine 按需请求。年度分类成果通过校验并生成图谱后，在「导出成果 → 分类成果地图」切换年份。第一次查看某年时，LandAtlas 将该年 TIFF 发布到本机 GeoServer 的 `landatlas` 工作区，用分类字典着色，并通过 WMS 显示。原始 GeoTIFF 仍用于面积、转移矩阵和其他统计。GeoServer 停止时，原图谱和离线导入仍可使用；移到其他电脑的 `.atlas` 也可直接做离线分析。
+
+先启动本机 GeoServer，再配置下列环境变量。双击 macOS 启动脚本时可将这些配置放在 `~/.landatlas/geoserver.env`，或放在另行设置的 `LANDATLAS_HOME` 下。手动运行 Python 服务时，在同一终端设好环境变量。使用有图层发布权限的本机账号，并限制配置文件读取权限。
+
+```bash
+export LANDATLAS_GEOSERVER_URL=http://127.0.0.1:8081/geoserver
+export LANDATLAS_GEOSERVER_USER='你的本机发布账号'
+export LANDATLAS_GEOSERVER_PASSWORD='你的本机发布密码'
+```
+
+若本机 LandAtlas 的 8765 端口已有服务，可以设置 `LANDATLAS_PORT=8766` 后重新启动。
 
 ## 可选资产操作
 

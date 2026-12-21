@@ -387,3 +387,34 @@
 .cloud-shell .job-list .split button {
   flex-shrink: 0;
 }
+
+.scene-tooltip {
+  padding: 4px 8px;
+  border-radius: 5px;
+  color: var(--ink);
+  background: white;
+  box-shadow: var(--lift);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.result-dialog .map-side {
+  flex: 1;
+}
+.result-dialog .map-head label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.result-dialog .map-head select {
+  max-width: none;
+}
+.result-dialog .map-caption {
+  justify-content: flex-start;
+  gap: 8px 16px;
+}
+@media (max-width: 850px) {
+  .result-dialog .cloud-shell {
+    height: 100%;
+  }
+}

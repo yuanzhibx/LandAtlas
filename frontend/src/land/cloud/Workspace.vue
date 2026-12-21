@@ -15,6 +15,7 @@ import {
   validRun,
   handoff,
   cleanGeometry,
+  version,
 } from './flow.js'
 import SceneMap from './SceneMap.vue'
 import Accuracy from './Accuracy.vue'
@@ -410,7 +411,7 @@ onUnmounted(() => {
 <template>
   <div class="cloud-shell">
     <header class="split">
-      <div><strong>GEE 在线分类</strong>　<small>LandAtlas V3.0.0</small></div>
+      <div><strong>GEE 在线分类</strong>　<small>LandAtlas V{{ version }}</small></div>
       <div class="cloud-actions">
         <small>{{ saved }}</small
         ><button @click="jsonFile({ name: state.name, plan }, '云端分类草稿')">备份草稿</button>

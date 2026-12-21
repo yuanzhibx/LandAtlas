@@ -305,3 +305,38 @@ def test_upload_protection(monkeypatch):
     with pytest.raises(Issue, match="单独授权"):
         app.upload(file, "private-demo", dest, True)
     client.assert_not_called()
+
+
+def test_geoserver_classification_only(plan, tmp_path, monkeypatch):
+    from xml.etree import ElementTree as ET
+    from .geoserver import GeoServer, style
+
+    jobs = Jobs(tmp_path / "jobs")
+    monkeypatch.setattr(app, "jobs", jobs)
+    key = "a" * 32
+    job = {"id": key, "stage": "export", "state": "运行", "plan": plan.model_dump(mode="json")}
+    jobs.update(job)
+    raster = jobs.root / (key + ".tif")
+    raster.touch()
+    c = TestClient(app.app, base_url="http://127.0.0.1:8765", headers={"X-LandAtlas": "3"})
+    assert c.post(f"/api/jobs/{key}/publish").status_code == 400
+
+    calls = []
+    monkeypatch.setattr(app, "GeoServer", lambda: type("Publisher", (), {
+        "publish": staticmethod(lambda *args: calls.append(args)),
+    })())
+    jobs.update(job, state="成功")
+    assert c.post(f"/api/jobs/{key}/publish").json() == {"wms": f"/api/jobs/{key}/wms"}
+    assert calls[0][:2] == ("result_" + key, raster)
+    assert c.post("/api/jobs/invalid/publish").status_code == 400
+
+    tree = ET.fromstring(style("test", plan.classes))
+    entries = tree.findall(".//{http://www.opengis.net/sld}ColorMapEntry")
+    assert [(e.get("quantity"), e.get("opacity")) for e in entries] == [
+        ("0", "0"), ("1", None), ("2", None),
+    ]
+    monkeypatch.setenv("LANDATLAS_GEOSERVER_URL", "http://example.test:8081/geoserver")
+    monkeypatch.setenv("LANDATLAS_GEOSERVER_USER", "test")
+    monkeypatch.setenv("LANDATLAS_GEOSERVER_PASSWORD", "test")
+    with pytest.raises(Issue, match="本机的 HTTP 地址"):
+        GeoServer()

@@ -24,6 +24,7 @@ from google.oauth2.credentials import Credentials
 from pydantic import Field
 
 from .engine import BANDS, tiles
+from .geoserver import GeoServer
 from .jobs import Jobs, Task, message, selected
 from .schema import (
     Category,
@@ -212,6 +213,33 @@ def raster(key: str):
     )
 
 
+@app.post("/api/jobs/{key}/publish")
+def publish_result(key: str):
+    job = jobs.get(key)
+    path = jobs.root / (key + ".tif")
+    require(
+        job["stage"] == "export" and job["state"] == "成功" and path.is_file(),
+        "请先完成该年分类成果的回传与校验。",
+    )
+    GeoServer().publish("result_" + key, path, job)
+    return {"wms": f"/api/jobs/{key}/wms"}
+
+
+@app.get("/api/jobs/{key}/wms")
+def result_wms(key: str, request: Request):
+    job = jobs.get(key)
+    require(job["stage"] == "export" and job["state"] == "成功", "该任务没有可查看的分类成果。")
+    params = {k.upper(): v for k, v in request.query_params.items()}
+    try:
+        width, height = int(params.get("WIDTH", "")), int(params.get("HEIGHT", ""))
+    except ValueError:
+        raise Issue("成果地图的尺寸无效。") from None
+    return Response(
+        GeoServer().tile("result_" + key, params.get("BBOX", ""), width, height),
+        media_type="image/png",
+    )
+
+
 @lru_cache(maxsize=16)
 def fetcher(key, layer):
     j = jobs.get(key)
@@ -394,4 +422,10 @@ app.mount(
 
 if __name__ == "__main__":
     os.umask(0o077)
-    uvicorn.run(app, host="127.0.0.1", port=8765, access_log=False, proxy_headers=False)
+    uvicorn.run(
+        app,
+        host="127.0.0.1",
+        port=int(os.getenv("LANDATLAS_PORT", "8765")),
+        access_log=False,
+        proxy_headers=False,
+    )
