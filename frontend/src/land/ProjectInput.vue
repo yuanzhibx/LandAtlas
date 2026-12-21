@@ -1,5 +1,5 @@
 <script setup>
-import { ref, shallowRef, computed, watch, onMounted, nextTick } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, nextTick, defineAsyncComponent } from 'vue'
 import { readTif, demo, years, sampleName } from './raster'
 import { fileYear, yearIssues, fileIssue, rasterError } from './importChecks.js'
 import { openClcd } from './clcd.js'
@@ -7,10 +7,23 @@ import { palette, classifyGrid } from './analysis'
 import { rgba } from './colors'
 import { checkSamples, polygonCells, algorithms, classify } from './training'
 import { storage, plain, downloadProject, unpack, sameGrid, jsonFile } from './archive'
+import { verifyCloud } from './cloud/flow.js'
 import MapSheet from './MapSheet.vue'
 import { example } from './example.js'
 import Report from './Report.vue'
 import AtlasIcon from './AtlasIcon.vue'
+const Workspace=defineAsyncComponent(()=>import('./cloud/Workspace.vue'))
+const opened=ref(false),cloudWindow=ref(),cloudMeta=shallowRef(null),importError=ref('')
+async function receive(bundle) {
+  importError.value=''
+  await restore(bundle)
+  if(error.value) {
+    importError.value=error.value
+    const reason=error.value
+    clear()
+    error.value=reason
+  } else cloudWindow.value?.close()
+}
 const props = defineProps({ closable: Boolean, active: Object })
 const emit = defineEmits(['apply', 'close'])
 const raw = ref(false),
@@ -39,6 +52,7 @@ const vertices = ref([]),
   redo = new Map()
 const saved = ref(''),
   draft = ref(false),
+  cloudDraft = ref(false),
   previous = ref(false),
   page = ref(0),
   archive = ref(),
@@ -70,6 +84,7 @@ const counts = computed(() =>
   }),
 )
 function clear() {
+  cloudMeta.value=null
   prepared.value = null
   loaded.value = []
   files.value = []
@@ -204,6 +219,7 @@ function bundle() {
       algorithm: algorithm.value,
       rgb: rgb.value,
       settings: settings.value,
+      cloud:cloudMeta.value,
     }),
   }
 }
@@ -239,6 +255,7 @@ async function read(meta = null) {
         }
       frames.push({ ...f, year })
     }
+    verifyCloud(meta,frames)
     if (!raw.value && !values.size) throw Error('找不到有效像元。')
     classes.value = []
     if (meta) setClasses(meta.classes)
@@ -276,6 +293,7 @@ async function restore(record, edit = false) {
   }
   clear()
   const { meta, files: list } = record
+  cloudMeta.value=meta.cloud||null
   raw.value = !!meta.raw
   clcd.value = !!meta.clcd
   name.value = meta.name
@@ -295,6 +313,7 @@ async function loadSlot(slot) {
 async function updateSlots() {
   try {
     draft.value = !!(await storage('draft'))
+    cloudDraft.value = !!(await storage('gee-work'))
     previous.value = !!(await storage('active'))
   } catch {
     saved.value = '浏览器无法保存，请下载项目文件。'
@@ -303,10 +322,11 @@ async function updateSlots() {
 onMounted(updateSlots)
 defineExpose({ updateSlots })
 async function forget() {
-  if (!confirm('清除此浏览器保存的项目和草稿？已下载的文件不受影响。')) return
+  if (!confirm('清除此浏览器保存的项目、本地草稿和 GEE 草稿？已下载文件和本机服务任务不受影响。')) return
   try {
     await storage('draft', null)
     await storage('active', null)
+    await storage('gee-work', null)
     await updateSlots()
     saved.value = '已清除本机缓存。'
   } catch (e) {
@@ -335,7 +355,7 @@ async function pickFile(e, kind) {
   }
 }
 function saveDraft() {
-  if (!ready.value) return
+  if (!ready.value || cloudMeta.value) return
   if (
     !classes.value.length ||
     classes.value.some((c) => !Number.isSafeInteger(c.code)) ||
@@ -522,8 +542,9 @@ async function prepare(auto = false) {
       <template v-if="!ready">
         <div class="segmented" role="group" aria-label="数据来源">
           <button :aria-pressed="!raw" @click="reset(false)">导入分类成果</button>
-          <button :aria-pressed="raw" @click="reset(true)">影像监督分类</button>
+          <button :aria-pressed="false" @click="importError='';opened=true;cloudWindow.showModal()">GEE 在线分类</button>
         </div>
+        <button class="legacy" :aria-pressed="raw" @click="reset(true)">影像监督分类（本地兼容）</button>
         <label v-if="!raw" class="clcd-option"
           ><input type="checkbox" v-model="clcd" /> CLCD 年度分类图（原生 Albers 投影）</label
         >
@@ -609,7 +630,7 @@ async function prepare(auto = false) {
           </button>
           <button v-if="draft" @click="loadSlot('draft')">恢复草稿</button
           ><button v-if="previous" @click="loadSlot('active')">恢复项目</button>
-          <button v-if="draft || previous" @click="forget">清除缓存</button>
+          <button v-if="draft || previous || cloudDraft" @click="forget">清除缓存</button>
         </div>
         <small>本机分析与自动保存。共享设备使用后请清除缓存。</small>
       </template>
@@ -749,4 +770,7 @@ async function prepare(auto = false) {
     <p role="status" v-if="busy">{{ progress || '处理中…' }}</p>
     <p v-if="ready && error" ref="notice" role="alert">{{ error }}</p>
   </section>
+  <dialog ref="cloudWindow" class="cloud-dialog" @close="opened=false;updateSlots()" @cancel.prevent="!busy && cloudWindow.close()">
+    <Workspace v-if="opened" :existing="active?.meta?.cloud ? active.meta : null" :busy="busy" :import-error="importError" @apply="receive" @close="cloudWindow.close()"/>
+  </dialog>
 </template>

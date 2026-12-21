@@ -1,0 +1,389 @@
+.cloud-dialog {
+  padding: 0;
+  color: var(--ink);
+  border: none;
+  width: min(1420px, 97vw);
+  height: min(940px, 96dvh);
+  max-width: 98vw;
+  max-height: 97dvh;
+  border-radius: 15px;
+  background: var(--paper);
+  overflow: hidden;
+}
+.cloud-dialog::backdrop {
+  background: #112f42bb;
+}
+.cloud-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.cloud-shell > header {
+  padding: 12px 22px;
+  background: var(--navy);
+  color: white;
+}
+.cloud-shell > header strong {
+  font-size: 18px;
+}
+.cloud-shell > header small,
+.cloud-shell > header button {
+  color: var(--mint);
+}
+.cloud-shell > header button:hover {
+  color: var(--ink);
+}
+.cloud-actions,
+.period-row,
+.cloud-shell nav,
+.sketch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.cloud-shell nav {
+  justify-content: center;
+  gap: clamp(4px, 3vw, 55px);
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+.cloud-shell nav button {
+  padding: 13px 6px;
+  border-radius: 0;
+  color: var(--muted);
+  border-bottom: 3px solid transparent;
+}
+.cloud-shell nav b {
+  font: 600 13px/24px var(--numbers);
+  width: 24px;
+  border-radius: 50%;
+  background: var(--paper);
+}
+.cloud-shell nav [aria-current] {
+  border-color: var(--sea);
+  color: var(--sea);
+  font-weight: 650;
+}
+.cloud-shell nav [aria-current] b {
+  background: var(--sea);
+  color: white;
+}
+.cloud-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(390px, 36%, 500px);
+  flex: 1;
+  min-height: 0;
+}
+.map-side {
+  display: flex;
+  flex-direction: column;
+  padding: 0 20px 15px;
+  min-height: 0;
+  min-width: 0;
+}
+.map-head {
+  padding: 12px 0;
+}
+.scene {
+  position: relative;
+  flex: 1;
+  isolation: isolate;
+  min-height: 190px;
+  border: 1px solid #b0cdd2;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.scene .gee-map {
+  position: absolute;
+  inset: 0;
+  background-color: #e4eff1;
+  background-image: linear-gradient(#b6cfd559 1px, transparent 1px),
+    linear-gradient(90deg, #b6cfd559 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+.scene .drawing {
+  cursor: crosshair;
+}
+.scene .fit,
+.scene .sketch,
+.scene .coordinates {
+  position: absolute;
+  z-index: 1001;
+  right: 12px;
+  top: 12px;
+  background: white;
+  box-shadow: var(--lift);
+}
+.scene .coordinates,
+.scene .sketch {
+  bottom: 12px;
+  top: auto;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font: 12px var(--numbers);
+}
+.scene .sketch {
+  bottom: 50px;
+  font: inherit;
+}
+.map-caption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 8px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.period-row {
+  border-block: 1px solid var(--line);
+  padding: 9px 0;
+}
+.period-row button {
+  font: 600 17px var(--numbers);
+  background: white;
+  padding: 8px 16px;
+}
+.cloud-shell [aria-pressed='true'] {
+  background: var(--navy);
+  color: white;
+}
+.cloud-shell [aria-pressed='true'] small {
+  color: var(--mint);
+}
+.cloud-shell [aria-pressed='true']:hover {
+  color: var(--ink);
+}
+.job-list {
+  overflow: auto;
+  max-height: 20vh;
+}
+.job-list span {
+  font-size: 13px;
+  margin-right: auto;
+}
+.cloud-body aside {
+  min-width: 0;
+  overflow: auto;
+  padding: 19px 21px 30px;
+  background: white;
+  border-left: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.cloud-body aside > .split {
+  font-size: 17px;
+  margin-bottom: 14px;
+}
+.linked,
+.offline {
+  font: 500 13px var(--numbers);
+  color: var(--sea);
+}
+.offline {
+  color: var(--muted);
+}
+.cloud-shell fieldset {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.cloud-shell label:not(.check) {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.cloud-shell input:not([type='checkbox']),
+.cloud-shell select {
+  width: 100%;
+  color: var(--ink);
+}
+.cloud-shell .map-head select,
+.cloud-actions select {
+  width: auto;
+}
+.cloud-shell .check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+.cloud-shell h3,
+.cloud-report h3 {
+  margin: 7px 0 0;
+  border-top: 1px solid var(--line);
+  padding: 12px 0 0;
+  font-size: 15px;
+}
+.cloud-shell p,
+.cloud-report p {
+  font-size: 13px;
+  margin: 4px 0;
+  color: var(--muted);
+}
+.cloud-shell summary {
+  display: list-item;
+  color: var(--sea);
+}
+.cloud-shell .pair,
+.class-line {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.cloud-shell .class-line {
+  grid-template-columns: 42px 70px 1fr auto;
+  gap: 5px;
+}
+.cloud-shell input[type='color'] {
+  padding: 3px;
+  height: 38px;
+}
+.grid-info,
+.cloud-error {
+  padding: 10px 12px;
+  background: var(--tint);
+  font: 13px/1.7 var(--numbers);
+  border-radius: 8px;
+}
+.cloud-shell .cloud-error,
+.cloud-report .miss {
+  color: #9b351e;
+  background: #fff1eb;
+  margin-bottom: 9px;
+}
+.samples {
+  display: flex;
+  flex-wrap: wrap;
+  max-height: 165px;
+  overflow: auto;
+}
+.cloud-shell table,
+.cloud-report table {
+  font: 13px var(--numbers);
+  white-space: nowrap;
+  width: 100%;
+  border-collapse: collapse;
+}
+.cloud-shell td,
+.cloud-shell th,
+.cloud-report td,
+.cloud-report th {
+  text-align: right;
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.cloud-report .sheet-scroll {
+  overflow: auto;
+}
+.cloud-shell th,
+.cloud-report th {
+  background: var(--paper);
+}
+.cloud-shell th:first-child,
+.cloud-shell td:first-child {
+  text-align: left;
+}
+@media (max-width: 850px) {
+  .cloud-dialog {
+    width: 100vw;
+    height: 100dvh;
+    max-width: 100vw;
+    max-height: 100dvh;
+    border-radius: 0;
+    overflow: auto;
+  }
+  .cloud-shell {
+    height: auto;
+  }
+  .cloud-body {
+    display: flex;
+    flex-direction: column;
+  }
+  .cloud-body aside {
+    overflow: visible;
+    padding: 15px;
+  }
+  .cloud-shell > header {
+    flex-wrap: wrap;
+    padding: 10px;
+    gap: 4px;
+  }
+  .cloud-shell > header .cloud-actions small {
+    display: none;
+  }
+  .cloud-shell button {
+    font-size: 13px;
+    padding: 6px;
+  }
+  .cloud-shell nav {
+    gap: 2px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .cloud-shell nav button {
+    padding: 4px 0;
+  }
+  .map-side {
+    padding: 0 10px;
+  }
+  .scene {
+    min-height: 36dvh;
+  }
+  .cloud-shell .map-head strong {
+    max-width: 55%;
+    overflow-wrap: anywhere;
+  }
+  .cloud-shell .map-head select {
+    max-width: 45%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cloud-shell * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.cloud-shell .sheet-scroll {
+  max-width: 100%;
+  overflow: auto;
+}
+.cloud-shell .cloud-report {
+  min-width: 0;
+  max-width: 100%;
+}
+.cloud-shell .cloud-report td,
+.cloud-shell .cloud-report th {
+  padding: 6px 4px;
+  font-size: 12px;
+}
+.cloud-shell button:disabled {
+  cursor: default;
+}
+.cloud-shell [aria-pressed='true']:hover small {
+  color: var(--muted);
+}
+.cloud-shell fieldset[disabled] .cloud-actions button {
+  cursor: wait;
+}
+.cloud-shell .cloud-error {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.cloud-shell .job-list .split {
+  gap: 4px;
+}
+.cloud-shell .job-list .split button {
+  flex-shrink: 0;
+}

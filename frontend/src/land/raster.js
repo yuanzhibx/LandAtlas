@@ -39,7 +39,7 @@ export async function readTif(buffer, base, raw = false) {
       if (!valid[k]) values[k] = NaN
       else if (!Number.isSafeInteger(values[k])) throw Error('分类栅格必须为整数编码。')
     }
-    return { grid, values }
+    return { grid, values, noData: nd }
   }
   return { grid, layers, valid }
 }

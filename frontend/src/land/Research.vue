@@ -7,6 +7,7 @@ import { geoTiff, drawSheet, png } from './output.js'
 import { rgba } from './colors.js'
 import { downloadProject, jsonFile, projectFiles, plain } from './archive.js'
 import { version } from '../../package.json'
+import Accuracy from './cloud/Accuracy.vue'
 import Report from './Report.vue'
 import MapSheet from './MapSheet.vue'
 const p = defineProps([
@@ -352,6 +353,7 @@ function provenance() {
         }
       : undefined,
     精度: q.reports,
+    云端分类: q.meta?.cloud,
     文件:
       q.files?.map(({ year, file }) => ({ year, name: file.name, size: file.size })) ||
       q.years.map((year) => ({ year, name: (q.clcd ? 'CLCD' : '分类') + '_' + year + '.tif' })),
@@ -646,6 +648,7 @@ function save() {
           <button class="primary" @click="save">下载完整项目</button
           ><button @click="provenance">数据来源与参数</button>
         </div>
+        <Accuracy v-for="record in project.meta?.cloud?.records" :key="record.year" :record="record" :classes="classes"/>
         <Report v-if="project.reports?.length" :reports="project.reports" :classes="classes" />
       </section>
     </fieldset>

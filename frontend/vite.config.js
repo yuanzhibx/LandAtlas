@@ -18,6 +18,7 @@ export default defineConfig({
     },
   ],
   base: './',
+  build: { outDir: 'dist-v3' },
   server: { host: '127.0.0.1', port: 5173, strictPort: true },
   preview: { host: '127.0.0.1', port: 4173, strictPort: true },
 })

@@ -13,3 +13,11 @@ frontend/dist-pages/
 .env
 .env.*
 !.env.example
+
+# 本地云端分类服务及测试输出
+.venv/
+.pytest_cache/
+.ruff_cache/
+frontend/dist-v3/
+backend/*.local/
+/docs/*验收记录.md

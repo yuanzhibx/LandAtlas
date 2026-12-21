@@ -1,6 +1,5 @@
 <script setup>
 import { ref, computed, shallowRef, watch, onUnmounted } from 'vue'
-import { demo, years } from './raster'
 import { analyze, csv, number, percent, patterns } from './analysis'
 import { paint } from './colors'
 import MapSheet from './MapSheet.vue'
@@ -85,6 +84,7 @@ function showImport() {
   input.value.showModal()
 }
 function saveRaster() {
+  if (exportMenu.value) exportMenu.value.open = false
   if (!frame.value) return
   exportRaster(
     frame.value,
@@ -262,7 +262,7 @@ watch([project, first, last, three, middle, annual, zone, zones], async () => {
     if (id === request) busy.value = false
   }
 })
-if (years.length > 1) openProject(demo())
+
 onUnmounted(() => {
   request++
 })
@@ -488,7 +488,7 @@ function download(type) {
       <div class="cover">
         <img src="./cover.svg" alt="" />
         <h1>从多期影像到土地变化图谱</h1>
-        <p>查看地类分布、追踪转移方向，比较不同时期的新增与减少。</p>
+        <p>导入已有分类图，或在 Google Earth Engine 上选影像、标样本并分类。</p>
       </div>
       <ProjectInput @apply="openProject" />
     </main>
@@ -722,7 +722,7 @@ function download(type) {
       </template>
       <p>导入网格已对齐的多期影像，按像元统计地类转移。面积按投影平面计算，建议使用等面积投影。</p>
       <p>
-        在时间轴拖动圆点或选择年份，点击列表或地图高亮对应区域。在研究工具中分析连续变化、对比分区或下载完整项目。标注和原始文件仅在本机处理。
+        在时间轴拖动圆点或选择年份，点击列表或地图高亮对应区域。在研究工具中分析连续变化、对比分区或下载完整项目。本地导入无需联网。GEE 路线经确认后向云端提交边界及样本。
       </p>
     </dialog>
   </div>

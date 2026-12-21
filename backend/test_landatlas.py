@@ -1,0 +1,307 @@
+"""离线回归。SDK 使用其自带的算法定义，不读取用户凭据。"""
+
+import tempfile
+import os
+import time
+from threading import Event
+import numpy as np
+import pytest
+import rasterio
+from ee.apitestcase import ApiTestCase
+from fastapi.testclient import TestClient
+from . import engine
+from .schema import Plan, Sample, grid, check_labels, Issue
+from .jobs import Task, Jobs, message
+
+sandbox = tempfile.TemporaryDirectory()
+os.environ["LANDATLAS_HOME"] = sandbox.name
+from . import app
+
+
+@pytest.fixture
+def plan():
+    return Plan(
+        area={
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [117.762, 37.976],
+                    [117.798, 37.976],
+                    [117.798, 38.002],
+                    [117.762, 38.002],
+                    [117.762, 37.976],
+                ]
+            ],
+        },
+        epsg=32650,
+        scale=30,
+        periods=[
+            dict(year=y, start=f"{y}-04-01", end=f"{y}-04-30", cloud=40, sensor="L8")
+            for y in [2020, 2025]
+        ],
+        classes=[{"code": i, "color": "#abcdef", "name": str(i)} for i in [1, 2]],
+        samples=[
+            Sample(
+                year=2020,
+                code=i % 2 + 1,
+                source="测试",
+                parcel=str(i),
+                role=["train", "valid", "test"][i // 2],
+                geometry=dict(type="Point", coordinates=[117.77 + i * 0.003, 37.99]),
+                reviewed=True,
+            )
+            for i in range(6)
+        ],
+    )
+
+
+def test_local(plan):
+    c = TestClient(app.app, base_url="http://127.0.0.1:8765")
+    assert c.post("/api/estimate", json={}).status_code == 403
+    c.headers["X-LandAtlas"] = "3"
+    assert c.post("/api/estimate", json=plan.model_dump(mode="json")).json()["w"] == 107
+    assert (
+        c.post("/api/logout", headers={"origin": "http://example.org"}).status_code
+        == 403
+    )
+    assert c.get("/api/status", headers={"host": "example.org"}).status_code == 403
+    assert (
+        c.post(
+            "/api/jobs",
+            json=Task(plan=plan, stage="preview", year=2020, confirmed=True).model_dump(
+                mode="json"
+            ),
+        ).status_code
+        == 400
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "desc"),
+    [
+        ("invalid_grant", "授权", "失效"),
+        ("quota", "配额", "限制"),
+        ("403", "权限", "项目"),
+        ("connection error", "网络", "异常"),
+        ("not registered", "注册", "项目"),
+    ],
+)
+def test_error(key, value, desc):
+    out = message(Exception(key + " token:do-not-show"))
+    assert value in out and desc in out and "do-not-show" not in out
+
+
+def test_limits(plan):
+    assert grid(plan)["bytes"] == 107 * 98 * 4
+    plan.scale = 1
+    plan.area["coordinates"][0][1][0] = 118.8
+    with pytest.raises(Issue, match="超出"):
+        grid(plan)
+    plan.epsg = 4326
+    with pytest.raises(Issue, match="米"):
+        grid(plan)
+
+
+def test_independent(plan):
+    g = grid(plan)
+    assert len(check_labels(plan, 2020, g, "validate")) == 4
+    assert len(check_labels(plan, 2020, g, "test")) == 6
+    with pytest.raises(Issue, match="已用于"):
+        check_labels(plan, 2020, g, "test", [plan.samples[-1].model_dump()])
+    plan.samples[-1].reviewed = False
+    with pytest.raises(Issue, match="复核"):
+        check_labels(plan, 2020, g, "test")
+    plan.samples.pop()
+    with pytest.raises(Issue, match="缺少"):
+        check_labels(plan, 2020, g, "test")
+    plan.samples[0].parcel = "2"
+    with pytest.raises(Issue, match="同一地块"):
+        check_labels(plan, 2020, g, "validate")
+
+
+def test_intersect(plan):
+    g = grid(plan)
+    plan.samples[0].geometry = {
+        "type": "Polygon",
+        "coordinates": [
+            [
+                [117.769, 37.988],
+                [117.775, 37.988],
+                [117.775, 37.992],
+                [117.769, 37.992],
+                [117.769, 37.988],
+            ]
+        ],
+    }
+    with pytest.raises(Issue, match="重叠"):
+        check_labels(plan, 2020, g, "validate")
+    plan.samples[0].geometry = {"type": "Point", "coordinates": [117.773001, 37.99]}
+    with pytest.raises(Issue, match="像元"):
+        check_labels(plan, 2020, g, "validate")
+
+
+def test_resume(tmp_path):
+    g = dict(w=1025, h=2, x=500000, y=4200000, dx=30, dy=-30, epsg=32650)
+    calls = []
+
+    def fetch(im, g, x, y, w, h):
+        calls.append(x)
+        if len(calls) == 2:
+            raise TimeoutError("timeout")
+        a = np.ones((h, w), dtype="uint16")
+        if x == 0:
+            a[0, 0] = 0
+        else:
+            a[0, 0] = 17
+        return a
+
+    params = (None, g, [1, 17], tmp_path / "valid.tif", lambda *_: None, fetch)
+    with pytest.raises(TimeoutError):
+        engine.deliver(*params)
+    assert not params[3].exists()
+    assert engine.deliver(*params) == 2049
+    assert calls == [0, 1024, 1024]
+    with rasterio.open(params[3]) as src:
+        assert src.nodata == 0 and src.read(1)[0, 1024] == 17 and src.read(1)[0, 1] == 1
+
+
+def test_ee_graph(plan, monkeypatch):
+    mock = ApiTestCase()
+    mock.setUp()
+    try:
+        p = plan.periods[0]
+        g = grid(plan)
+        monkeypatch.setattr(engine.ee.data, "computeValue", lambda _: [])
+        with pytest.raises(Issue, match="没有候选"):
+            engine.scenes(plan, p)
+        monkeypatch.setattr(
+            engine.ee.data, "computeValue", lambda _: [{"id": "LC08_122034_20200422"}]
+        )
+        assert (
+            engine.scenes(plan, p)[0]["id"]
+            == "LANDSAT/LC08/C02/T1_L2/LC08_122034_20200422"
+        )
+        p.features = ["NDVI", "NDWI", "NDBI"]
+        for sensor in engine.SENSORS:
+            p.sensor = sensor
+            im, count = engine.composite(plan, p, g, [{"id": "test"}])
+            assert "NDWI" in im.serialize()
+            for model in ["RF", "SVM", "CART"]:
+                p.algorithm = model
+                qa, stats, image = engine.train(plan, p, g, im, plan.samples, True)
+                assert (
+                    "errorMatrix" in stats.serialize() and "remap" in image.serialize()
+                )
+    finally:
+        mock.tearDown()
+
+
+def test_cancel_retry(tmp_path, plan, monkeypatch):
+    start = Event()
+
+    def wait(*_):
+        start.wait(3)
+        raise ConnectionError("network")
+
+    monkeypatch.setattr(engine, "scenes", wait)
+    j = Jobs(tmp_path)
+    t = Task(plan=plan, year=2020, stage="preview", confirmed=True)
+    key = j.submit(t, "demo")
+    j.cancel(key)
+    start.set()
+
+    def done():
+        for i in range(300):
+            if not j.running:
+                return j.get(key)
+            time.sleep(0.01)
+        raise AssertionError("超时")
+
+    assert done()["state"] == "已取消"
+    j.submit(t, "demo", key)
+    assert "网络" in done()["detail"]
+    raw = j.get(key)
+    raw["state"] = "回传"
+    j.update(raw)
+    assert "中断" in Jobs(tmp_path).get(key)["detail"]
+
+
+def test_clip(plan, tmp_path):
+    g = grid(plan)
+    path = tmp_path / "clip.tif"
+    valid = engine.deliver(
+        None,
+        g,
+        [1, 2],
+        path,
+        lambda *_: None,
+        lambda im, g, x, y, w, h: np.ones((h, w), dtype="uint16"),
+        area=plan.area,
+    )
+    with rasterio.open(path) as ds:
+        assert valid == 10141 and valid < ds.width * ds.height and ds.read(1)[0, 0] == 0
+
+
+def test_sample_assets(plan, monkeypatch):
+    """只模拟 SDK 边界，核对归档与恢复后的样本、用途、字典和几何。"""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(app, "state", {"connected": True, "project": "demo"})
+    path = "projects/demo/assets/points"
+    archive = {}
+    task = Mock(id="test-id")
+
+    def save_asset(rows, description, assetId):
+        archive[assetId] = rows
+        return task
+
+    def collection(value):
+        if isinstance(value, list):
+            return value
+        return SimpleNamespace(
+            limit=lambda n: SimpleNamespace(
+                getInfo=lambda: {"features": archive[value][:n]}
+            )
+        )
+
+    monkeypatch.setattr(app.ee, "Geometry", lambda geo: geo)
+    monkeypatch.setattr(
+        app.ee, "Feature", lambda geo, props: {"geometry": geo, "properties": props}
+    )
+    monkeypatch.setattr(app.ee, "FeatureCollection", collection)
+    monkeypatch.setattr(app.ee.batch.Export.table, "toAsset", save_asset)
+    request = app.Labels(
+        path=path, samples=plan.samples, classes=plan.classes, confirmed=False
+    )
+    with pytest.raises(Issue, match="确认"):
+        app.save(request)
+    assert not archive
+    request.confirmed = True
+    assert app.save(request) == {"id": "test-id"}
+    task.start.assert_called_once()
+    assert app.load(app.Asset(path=path)) == {
+        "samples": plan.samples,
+        "classes": plan.classes,
+    }
+
+
+def test_upload_protection(monkeypatch):
+    """未主动确认、跨项目、缺少额外授权时，均不得访问存储桶。"""
+    from io import BytesIO
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(app, "state", {"connected": True, "project": "demo"})
+    monkeypatch.setattr(app, "credentials", SimpleNamespace(scopes=[]))
+    client = Mock()
+    monkeypatch.setattr(app.storage, "Client", client)
+    dest = "projects/demo/assets/map"
+    file = app.UploadFile(file=BytesIO(b"II*\x00"), size=4)
+    with pytest.raises(Issue, match="确认"):
+        app.upload(file, "private-demo", dest, False)
+    with pytest.raises(Issue, match="当前项目"):
+        app.upload(file, "private-demo", "projects/other/assets/map", True)
+    with pytest.raises(Issue, match="单独授权"):
+        app.upload(file, "private-demo", dest, True)
+    client.assert_not_called()

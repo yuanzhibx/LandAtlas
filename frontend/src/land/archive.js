@@ -26,7 +26,7 @@ export async function unpack(blob) {
   if (size > 128 * 1024 * 1024 || size + 4 >= blob.size) throw Error('项目文件头无效。')
   const { kind, meta, files } = JSON.parse(await blob.slice(4, size + 4).text())
   if (kind !== 'LandAtlas/2' || !meta.name || !Array.isArray(files) || files.length < 2)
-    throw Error('请选择完整的 LandAtlas 2 项目。')
+    throw Error('请选择完整的 LandAtlas 项目。')
   let start = size + 4
   const entries = files.map(({ name, size, year }) => {
     if (!Number.isSafeInteger(size) || size <= 0 || start + size > blob.size) throw Error('项目影像不完整。')
