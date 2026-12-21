@@ -1,8 +1,15 @@
-# 土地利用变化图谱 · V2.0 正式版
+# 土地利用变化图谱 · V2.1.0
 
 在浏览器中导入分类成果或多波段影像，完成样本标注、监督分类、精度评价、土地利用变化分析及制图。可在公开版点击「体验模拟示例」，用六期合成影像试用。教学示例中的分区、年份和地类变化均为模拟数据。
 
-[在线使用](https://yuanzhibx.github.io/atlas/) · [下载单文件离线版](https://github.com/yuanzhibx/LandAtlas/releases/download/v2.0.0/LandAtlas-v2.0.0.html) · [版本说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0)
+[在线使用 V2.1.0](https://yuanzhibx.github.io/atlas/) · [下载 V2.1.0 单文件离线版](https://github.com/yuanzhibx/LandAtlas/releases/download/v2.1.0/LandAtlas-v2.1.0.html) · [版本说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.1.0)
+
+## V2.1.0 更新内容
+
+- 只自动提取文件名中独立且唯一的 1900—2099 年份。无年份、多个年份或连续长编号需手填。每期年份必须是 1 至 9999 的整数且互不重复。
+- 文件行标红时查看按钮上方的提示。点「替换」可单独更换异常文件，核对新文件的年份后继续。通过文件头检查的文件仍需通过解码与网格检查。
+- 在主图统计区点「计算说明」，查看当前年份、分区、有效像元和面积换算。点选条目后可复核该项。两期变化按首末地类不同统计，三期包含中途改变后恢复原地类的像元。面板沿用当前统计值，独立核验需另读原始数据。
+- 标准单文件构建输出为 `frontend/dist/LandAtlas-v2.1.0.html`。
 
 ## CLCD 大范围图谱
 

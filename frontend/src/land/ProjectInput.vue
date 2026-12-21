@@ -1,6 +1,7 @@
 <script setup>
 import { ref, shallowRef, computed, watch, onMounted, nextTick } from 'vue'
 import { readTif, demo, years, sampleName } from './raster'
+import { fileYear, yearIssues, fileIssue, rasterError } from './importChecks.js'
 import { openClcd } from './clcd.js'
 import { palette, classifyGrid } from './analysis'
 import { rgba } from './colors'
@@ -93,19 +94,41 @@ function reset(type) {
   raw.value = type
   clcd.value = false
 }
-function choose(selected) {
+const replacement = ref(), replacing = ref(0), notice = ref(), fileSet = ref()
+const issues = computed(() => yearIssues(files.value).map((msg, i) => files.value[i].issue || msg))
+const check = computed(() => {
+  const i = issues.value.findIndex(Boolean)
+  if (i >= 0) return files.value[i].file.name + '　' + issues.value[i]
+  return files.value.length === 1 ? '请至少选择两个不同年份的影像。' : ''
+})
+const message = computed(() => error.value || (!ready.value && !busy.value && check.value))
+function reveal() {
+  const row = fileSet.value?.querySelector('.invalid')
+  if (row) fileSet.value.scrollTop = row.offsetTop - fileSet.value.offsetTop
+  notice.value?.scrollIntoView({ block: 'center', inline: 'nearest' })
+}
+watch(message, (value) => {
+  if (value) reveal()
+}, { flush: 'post' })
+async function choose(selected, index = null) {
   const list = Array.from(selected)
   over.value = false
   if (busy.value || !list.length) return
-  if ([...list].some((f) => !/[.]tiff?$/i.test(f.name))) {
-    error.value = '请选择 GeoTIFF 文件。'
-    return
+  if (index === null) clear()
+  else replacement.value.value = ''
+  error.value = ''
+  busy.value = true
+  try {
+    const rows = await Promise.all(list.map(async file => ({
+      file, year: fileYear(file.name), issue: await fileIssue(file),
+    })))
+    if (index === null) files.value = rows
+    else files.value.splice(index, 1, rows[0])
+  } finally {
+    busy.value = false
+    await nextTick()
+    if (message.value) reveal()
   }
-  clear()
-  files.value = [...list].map((file, i) => ({
-    file,
-    year: Number(file.name.match(/(?:19|20)\d{2}/)?.[0] || 2000 + i),
-  }))
 }
 function add(code, title, color = palette[classes.value.length % palette.length]) {
   if (code === undefined) {
@@ -189,12 +212,7 @@ async function read(meta = null) {
   busy.value = true
   try {
     const dates = files.value.map((f) => f.year)
-    if (
-      dates.length < 2 ||
-      new Set(dates).size !== dates.length ||
-      dates.some((y) => !Number.isInteger(y) || y < 1 || y > 9999)
-    )
-      throw Error('请至少选择两期影像并填写不同的整数年份。')
+    if (dates.length < 2 || check.value) throw Error(check.value || '请至少选择两期影像。')
     if (clcd.value && !raw.value) {
       const p = await openClcd(name.value, entries())
       apply(p)
@@ -204,7 +222,14 @@ async function read(meta = null) {
       values = new Set()
     for (const { file, year } of [...files.value].sort((a, b) => a.year - b.year)) {
       progress.value = '读取 ' + year + ' 年'
-      const f = await readTif(await file.arrayBuffer(), frames[0]?.grid, raw.value)
+      let f
+      try {
+        f = await readTif(await file.arrayBuffer(), frames[0]?.grid, raw.value)
+        if (raw.value ? !f.valid.some(Boolean) : !f.values.some(Number.isFinite))
+          throw Error('没有有效像元，请核对缺测值和裁剪范围。')
+      } catch (e) {
+        throw rasterError(file, year, e)
+      }
       if (f.grid.w * f.grid.h * dates.length * f.grid.bands > 90000000)
         throw Error('总像元过多，请减少期数或裁剪区域。')
       if (!raw.value)
@@ -294,6 +319,7 @@ async function pickFile(e, kind) {
   if (!file) return
   try {
     error.value = ''
+    if (!file.size) throw Error('文件为空，请重新选择。')
     if (kind === 'project') return await restore(await unpack(file))
     const doc = JSON.parse(await file.text())
     if (kind === 'template') return setClasses(doc.classes)
@@ -305,7 +331,7 @@ async function pickFile(e, kind) {
     redo.clear()
     page.value = 0
   } catch (e) {
-    error.value = e.message
+    error.value = file.name + '　' + (/[一-龥]/.test(e.message) ? e.message : '内容不完整或格式错误，请重新导出文件。')
   }
 }
 function saveDraft() {
@@ -540,11 +566,19 @@ async function prepare(auto = false) {
             files.length ? '已选择 ' + files.length + ' 期' : '支持同时选择多个 .tif 或 .tiff 文件'
           }}</small>
         </button>
-        <div v-if="files.length" class="file-set">
-          <label v-for="(f, i) in files" :key="i"
-            ><input type="number" v-model.number="f.year" />{{ f.file.name }}</label
-          >
+        <input ref="replacement" hidden type="file" accept=".tif,.tiff" @change="choose($event.target.files, replacing)" />
+        <div v-if="files.length" ref="fileSet" class="file-set">
+          <div v-for="(f, i) in files" :key="i" class="file-row" :class="{ invalid: issues[i] }">
+            <label>
+              <input type="number" min="1" max="9999" step="1" placeholder="填年份"
+                :aria-label="f.file.name + ' 年份'" :aria-invalid="!!issues[i]"
+                v-model.number="f.year" @input="error = ''" />
+              <span>{{ f.file.name }}</span>
+            </label>
+            <button :aria-label="'替换 ' + f.file.name" @click="replacing = i; replacement.click()">替换</button>
+          </div>
         </div>
+        <p v-if="message" ref="notice" role="alert">{{ message }}</p>
         <div class="bar submit">
           <button
             v-if="years.length > 1"
@@ -555,7 +589,7 @@ async function prepare(auto = false) {
           >
             载入{{ sampleName }}示例
           </button>
-          <button class="primary" :disabled="!files.length" @click="read()">
+          <button class="primary" :disabled="!files.length || !!check" @click="read()">
             {{ clcd ? '生成图谱' : '读取影像' }}<AtlasIcon name="arrow" />
           </button>
         </div>
@@ -713,6 +747,6 @@ async function prepare(auto = false) {
     </fieldset>
     <small v-if="ready">{{ saved }}</small>
     <p role="status" v-if="busy">{{ progress || '处理中…' }}</p>
-    <p role="alert" v-if="error">{{ error }}</p>
+    <p v-if="ready && error" ref="notice" role="alert">{{ error }}</p>
   </section>
 </template>

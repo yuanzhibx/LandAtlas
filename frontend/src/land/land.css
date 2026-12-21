@@ -1093,3 +1093,17 @@ td button:hover:not(:disabled) {
   font-size: 13px;
 }
 .clcd-option input { margin: 0; accent-color: var(--sea); }
+/* 文件列表单独滚动，提示紧邻提交按钮。 */
+.project-dialog .file-set { position: relative; }
+.file-row { display: flex; align-items: center; gap: 6px; padding: 0 4px; border-radius: 8px; }
+.file-row label { min-width: 0; flex: 1; }
+.file-row button { flex: none; }
+.file-row.invalid, .project-dialog [role='alert'] { background: #fff1eb; color: #9b351e; }
+.file-row.invalid input { border-color: #c66649; }
+.project-dialog [role='alert'] {
+  padding: 10px 12px; border-radius: 8px; border-left: 4px solid #bc5233;
+  font-size: 14px; line-height: 1.6; margin: 10px 0;
+}
+.totals-actions { flex-wrap: wrap; gap: 6px; }
+.totals-actions h2 { margin-right: auto; }
+.totals-actions .outline { padding-inline: 8px; }

@@ -5,6 +5,7 @@ import { analyze, csv, number, percent, patterns } from './analysis'
 import { paint } from './colors'
 import MapSheet from './MapSheet.vue'
 import ProjectInput from './ProjectInput.vue'
+import Calculation from './Calculation.vue'
 import AnalysisTable from './AnalysisTable.vue'
 import './land.css'
 import './research.css'
@@ -35,6 +36,7 @@ const first = ref(),
   busy = ref(false),
   error = ref(''),
   table = ref(),
+  calculation = ref(),
   input = ref(),
   map = ref()
 const modes = {
@@ -537,8 +539,9 @@ function download(type) {
               落势 · 减少
             </button>
           </div>
-          <div class="split">
+          <div class="split totals-actions">
             <h2>{{ totals[mode] }}</h2>
+            <button class="outline" @click="calculation.open()">计算说明</button>
             <button v-if="!three && !annual" class="outline" @click="table.open()">
               <AtlasIcon name="matrix" :size="16" />
               转移矩阵
@@ -661,6 +664,10 @@ function download(type) {
         @zones="useZones"
         @raster="saveRaster"
       />
+      <Calculation v-if="frame && !busy" ref="calculation" :grid="frame.grid" :years="selectedYears"
+        :region="region" :mode="mode" :unit="settings.unit" :area="area" :total="denominator"
+        :changed="changed" :selected="selected" :first-row="rows.find(row => row.count)"
+        :start-class="three && start >= 0 ? classes[start].name : ''" :clcd="project.clcd" :format-area="unit" />
       <AnalysisTable
         v-if="frame"
         ref="table"
@@ -692,7 +699,7 @@ function download(type) {
         <h2>土地利用变化图谱</h2>
         <button aria-label="关闭" @click="about.close()"><AtlasIcon name="close" /></button>
       </div>
-      <p>版本 {{ version }} · 正式版</p>
+      <p>版本 {{ version }}</p>
       <p>
         <a href="https://github.com/yuanzhibx/LandAtlas" target="_blank" rel="noopener">使用说明与离线版</a
         >　<a v-if="online" href="/">返回个人主页</a>

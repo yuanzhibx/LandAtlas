@@ -1,3 +1,4 @@
+import { rasterError } from './importChecks.js'
 import { fromArrayBuffer, fromBlob } from 'geotiff'
 
 const names = ['耕地', '林地', '灌木地', '草地', '水体', '冰雪', '裸地', '不透水面', '湿地']
@@ -81,7 +82,7 @@ export async function openClcd(name, entries) {
       }
       checkClcdGrid(image, grid)
     } catch (e) {
-      throw Error(year + ' 年：' + e.message)
+      throw rasterError(files.get(year), year, e)
     }
   }
   const cache = new Map()
@@ -100,7 +101,7 @@ export async function openClcd(name, entries) {
         cache.set(year, data)
         return data
       } catch (e) {
-        throw Error(year + ' 年：' + e.message)
+        throw rasterError(files.get(year), year, e)
       }
     },
   }
