@@ -10,9 +10,9 @@
 
 **已有分类成果** 可离线导入分类栅格和旧版项目，继续使用转移矩阵、多期演变、分区统计和制图工具。**GEE 在线分类** 提供逐年影像筛选、地图标注、训练与验证、独立测试、分类栅格自动交接。原「影像监督分类」保留为本地兼容入口。GEE 预览和标注使用 OpenLayers，已验证的分类成果可按年发布到本机 GeoServer 并以 WMS 查看。
 
-V3.2.0 在本机运行，使用浏览器操作。发布包不含个人授权、任务记录、真实样本或研究栅格。原在线演示及单文件版仍为 V2.1.0。
+V3.2.0 在本机运行，使用浏览器操作。发布包不含个人授权、任务记录、真实样本或研究栅格。原在线演示及单文件版仍为 V2.4.0。
 
-[在线使用 V2.1.0](https://yuanzhibx.github.io/atlas/) · [下载 V2.1.0 单文件离线版](https://github.com/yuanzhibx/LandAtlas/releases/download/v2.1.0/LandAtlas-v2.1.0.html) · [版本说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.1.0)
+[在线使用 V2.4.0](https://yuanzhibx.github.io/atlas/) · [下载 V2.4.0 单文件离线版](https://github.com/yuanzhibx/LandAtlas/releases/download/v2.4.0/LandAtlas-v2.4.0.html) · [版本说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.4.0)
 
 ## V3.2.0 更新内容
 
@@ -24,7 +24,7 @@ V3.2.0 在本机运行，使用浏览器操作。发布包不含个人授权、�
 - GEE 在线分类工作区改用 OpenLayers，继续通过 FastAPI 按需加载云端影像瓦片，支持研究区和样本绘制。
 - 已校验的年度分类 GeoTIFF 可从「导出成果 → 分类成果地图」按年发布到本机 GeoServer 并以 WMS 浏览。配置方法见 [GEE 使用说明](docs/GEE使用说明.md#用-geoserver-查看分类成果)。
 
-## V2.1.0 更新内容
+## V2.4.0 更新内容
 
 - 只自动提取文件名中独立且唯一的 1900—2099 年份。无年份、多个年份或连续长编号需手填。每期年份必须是 1 至 9999 的整数且互不重复。
 - 文件行标红时查看按钮上方的提示。点「替换」可单独更换异常文件，核对新文件的年份后继续。通过文件头检查的文件仍需通过解码与网格检查。
@@ -125,8 +125,12 @@ python3.12 -m venv .venv
 
 ## 版本变化
 
-[LandAtlas v2.0.0](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0) 增加项目和样本管理、监督分类算法与精度表、连续变化、分区对比、GeoTIFF 输出及批量制图。用 26 期本地 CLCD 进行了独立数值复核，含 234 项年度分类面积、25 个相邻时段的 2025 个矩阵值、16 个分区的 1296 个首末期矩阵值。监督分类使用合成样本验证程序逻辑，研究使用仍需独立验证。
+[全部发行版](https://github.com/yuanzhibx/LandAtlas/releases) 按开发顺序统一编号。原 Alpha 1～3 依次对应 v2.0.0、v2.1.0、v2.2.0，原 v2.0.0 和 v2.1.0 顺延为 v2.3.0 和 v2.4.0。历史源码、在线演示和离线页面中的版本文字保留原貌。
 
-[LandAtlas v2.0.0-alpha.3](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0-alpha.3) 新增 CLCD 导入和大范围按视口绘制，优化配对编码内存占用、26 期时间轴和移动端统计布局。
+[LandAtlas v2.3.0](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.3.0) 增加项目和样本管理、监督分类算法与精度表、连续变化、分区对比、GeoTIFF 输出及批量制图。用 26 期本地 CLCD 进行了独立数值复核，含 234 项年度分类面积、25 个相邻时段的 2025 个矩阵值、16 个分区的 1296 个首末期矩阵值。监督分类使用合成样本验证程序逻辑，研究使用仍需独立验证。
 
-[LandAtlas v2.0.0-alpha.2](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0-alpha.2) 聚焦土地利用图谱，统一分析入口、时间轴和导出操作，调整桌面与窄屏布局。新版已移除山东盐渍化专题、专用数据管理及后端。历史版本可在 [LandAtlas v2.0.0-alpha.1](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0-alpha.1) 查看。
+[LandAtlas v2.2.0](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.2.0) 新增 CLCD 导入和大范围按视口绘制，优化配对编码内存占用、26 期时间轴和移动端统计布局。
+
+[LandAtlas v2.1.0](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.1.0) 聚焦土地利用图谱，统一分析入口、时间轴和导出操作，调整桌面与窄屏布局。新版已移除山东盐渍化专题、专用数据管理及后端。历史版本可在 [LandAtlas v2.0.0](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.0.0) 查看。
+
+[LandAtlas v1.0.0](https://github.com/yuanzhibx/LandAtlas/releases/tag/v1.0.0) 展示山东省 2015–2024 年耕地土壤盐渍化分布与年际变化。
