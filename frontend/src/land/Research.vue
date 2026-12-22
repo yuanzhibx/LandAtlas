@@ -7,6 +7,7 @@ import { geoTiff, drawSheet, png } from './output.js'
 import { rgba } from './colors.js'
 import { downloadProject, jsonFile, projectFiles, plain } from './archive.js'
 import { version } from './cloud/flow.js'
+import ClcdComparison from './ClcdComparison.vue'
 import Accuracy from './cloud/Accuracy.vue'
 import Report from './Report.vue'
 import MapSheet from './MapSheet.vue'
@@ -27,6 +28,7 @@ const p = defineProps([
   'start',
 ])
 const emit = defineEmits(['scope', 'change', 'zones', 'raster'])
+const comparison = ref()
 const dialog = ref(),
   tab = ref('过程'),
   busy = ref(''),
@@ -53,7 +55,7 @@ const opts = computed(() => p.settings.print)
 const zoneData = computed(
   () => zonal.value && zonalRows(zonal.value, classes.value, p.area, p.unit, bounds.value),
 )
-const titles = ['过程', '分区', '制图', '批量', '项目']
+const titles = ['过程', '分区', '制图', '批量', 'CLCD 对照', '项目']
 const names = { status: '稳定与反复', changes: '变化次数', first: '首次变化年份', step: '最后变化年份' }
 const sequenceDates = computed(() => (which.value === 'all' ? dates.value : p.years))
 const suffix = computed(
@@ -69,6 +71,7 @@ const suffix = computed(
 )
 let epoch = 0
 function reset() {
+  comparison.value?.cancel()
   if (combo.value) URL.revokeObjectURL(combo.value)
   epoch++
   timeline.value = null
@@ -640,6 +643,7 @@ function save() {
           ><button @click="provenance">导出数据与参数记录</button>
         </div>
       </section>
+      <ClcdComparison ref="comparison" v-if="tab === 'CLCD 对照'" :project="project" :region="region" :zone="zone" :mask="zones?.mask" />
       <section v-if="tab === '项目'">
         <h3>{{ project.name }}</h3>
         <p>{{ project.source }} · {{ dates.length }} 期 · {{ frame.grid.w }} × {{ frame.grid.h }} 像元</p>

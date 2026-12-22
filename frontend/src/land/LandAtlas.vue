@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, shallowRef, watch, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, computed, shallowRef, watch, onUnmounted, defineAsyncComponent, nextTick } from 'vue'
 import { analyze, csv, number, percent, patterns } from './analysis'
 import { paint } from './colors'
 import MapSheet from './MapSheet.vue'
@@ -280,6 +280,11 @@ async function startAtlas() {
   } finally {
     starting.value = false
   }
+  if (new URLSearchParams(location.search).get('gee') === '1') {
+    await nextTick()
+    if (project.value) showImport()
+    importPanel.value?.openCloud()
+  }
 }
 startAtlas()
 
@@ -514,7 +519,7 @@ function download(type) {
         <h1>从多期影像到土地变化图谱</h1>
         <p>导入已有分类图，或在 Google Earth Engine 上选影像、标样本并分类。</p>
       </div>
-      <ProjectInput @apply="openProject" />
+      <ProjectInput ref="importPanel" @apply="openProject" />
     </main>
     <main v-else class="land-work">
       <section class="land-view" aria-label="研究区地图">

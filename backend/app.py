@@ -9,7 +9,7 @@ import sys
 import uuid
 from functools import lru_cache
 from pathlib import Path
-from threading import RLock
+from threading import BoundedSemaphore, RLock
 from typing import Literal
 
 import ee
@@ -24,6 +24,8 @@ from google.oauth2.credentials import Credentials
 from pydantic import Field
 
 from .engine import BANDS, tiles
+from .reference import router as reference_router
+from .transport import EarthTransport
 from .geoserver import GeoServer
 from .jobs import Jobs, Task, message, selected
 from .schema import (
@@ -33,6 +35,7 @@ from .schema import (
     Plan,
     Sample,
     asset_id,
+    check_labels,
     geometry,
     grid,
     require,
@@ -47,7 +50,10 @@ PRIVATE = HOME / "google"
 CRED = PRIVATE / ".config/earthengine/credentials"
 jobs = Jobs(HOME / "jobs")
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(reference_router)
 auth = RLock()
+tile_slots = BoundedSemaphore(3)
+inflight = 0
 state = {"project": "", "connected": False}
 credentials = None
 logging.getLogger("googleapiclient").setLevel(logging.CRITICAL)
@@ -68,6 +74,8 @@ async def local(request: Request, call_next):
         return Response(status_code=403)
     try:
         res = await call_next(request)
+    except rasterio.errors.RasterioError:
+        return JSONResponse({"detail": "无法读取本机栅格，请检查影像是否完整、投影是否正确。"}, status_code=400)
     except Exception as exc:
         return JSONResponse({"detail": message(exc)}, status_code=400)
     res.headers["X-Frame-Options"] = "DENY"
@@ -80,14 +88,39 @@ async def local(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def invalid(request, exc):
-    key = ".".join(str(v) for v in exc.errors()[0]["loc"][1:])
-    return JSONResponse({"detail": "请核对必填项、数值范围或格式 · " + key}, 422)
+    # 只返回字段位置与修正建议，避免把整份样本或底层异常显示在课堂界面。
+    err = exc.errors()[0]
+    loc = err["loc"][1:]
+    names = {
+        "periods": "年度设置", "samples": "样本", "classes": "地类", "year": "年份",
+        "code": "地类编码", "color": "颜色", "name": "名称", "role": "样本用途",
+        "source": "标签来源", "parcel": "地块标识", "reviewed": "复核状态",
+        "start": "起始日", "end": "结束日", "features": "特征", "algorithm": "算法",
+        "area": "研究区", "geometry": "几何", "sensor": "传感器", "scale": "像元边长",
+        "cloud": "最大云量", "epsg": "投影编号", "project": "Google Cloud 项目 ID",
+        "trees": "树的数量", "seed": "随机种子", "leaves": "叶节点数", "codes": "县区代码",
+    }
+    label = " · ".join(
+        f"第 {k + 1} 项" if isinstance(k, int) else names.get(k, "参数")
+        for k in loc if k != "plan"
+    ) or "输入数据"
+    hint = {
+        "cloud": "请输入 0 至 100 的整数百分比。",
+        "source": "请填写 1 至 150 个字符的来源。",
+        "role": "请选择训练、验证或独立测试。",
+        "start": "请输入有效的年月日。", "end": "请输入有效的年月日。",
+        "trees": "请填写 1 至 500 的整数。", "scale": "请填写 1 至 10000 的整数米数。",
+        "color": "请使用六位十六进制颜色，例如 #148454。",
+        "project": "请核对项目 ID，使用 6 至 30 位小写字母、数字或连字符，以字母开头。",
+    }.get(loc[-1] if loc else "", "请检查必填项、数值范围或文件格式。")
+    return JSONResponse({"detail": label + " · " + hint}, 422)
 
 
 class Login(Model):
     project: str = Field(pattern="^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
     switch: bool = False
     storage: bool = False
+    resume: bool = False
 
 
 def connected():
@@ -132,11 +165,13 @@ def status():
 
 def reset():
     global credentials
+    require(not inflight, "地图正在加载，请稍后再切换账号。")
     require(not jobs.running, "请先取消或完成运行中的任务。")
     state.update(connected=False, project="")
     credentials = None
     ee.Reset()
     fetcher.cache_clear()
+    cached_tile.cache_clear()
 
 
 @app.post("/api/logout")
@@ -151,6 +186,21 @@ def logout():
 def connect(data: Login):
     global credentials
     with auth:
+        if data.resume:
+            require(
+                CRED.is_file() and not data.switch and not data.storage,
+                "请手动授权后连接。",
+            )
+            if state["connected"]:
+                return status()
+        elif (
+            state["connected"]
+            and state["project"] == data.project
+            and not data.switch
+            and not data.storage
+        ):
+            ee.Number(1).getInfo()
+            return status()
         reset()
         PRIVATE.mkdir(exist_ok=True, mode=0o700)
         if data.switch or data.storage or not CRED.exists():
@@ -185,9 +235,12 @@ flow.save_code()
             client_secret=doc.get("client_secret", ee.oauth.CLIENT_SECRET),
             scopes=doc["scopes"],
         )
-        ee.Initialize(credentials=credentials, project=data.project)
-        ee.data.setDeadline(120000)
         ee.data.setMaxRetries(2)
+        ee.Initialize(
+            credentials=credentials,
+            project=data.project,
+            http_transport=EarthTransport(),
+        )
         ee.Number(1).getInfo()
         state.update(project=data.project, connected=True)
         return status()
@@ -196,6 +249,15 @@ flow.save_code()
 @app.post("/api/estimate")
 def estimate(plan: Plan):
     return grid(plan)
+
+
+@app.post("/api/check-import")
+def check_import(plan: Plan):
+    # 先检查整份候选草稿，成功后才允许前端替换旧数据。未采齐样本也可保存。
+    g = grid(plan)
+    if plan.samples:
+        check_labels(plan, None, g, "import")
+    return plan
 
 
 @app.post("/api/jobs")
@@ -286,20 +348,41 @@ def fetcher(key, layer):
     )
 
 
+@lru_cache(maxsize=192)
+def cached_tile(handle, x, y, z):
+    return handle.fetch_tile(x, y, z)
+
+
 @app.get("/api/tiles/{key}/{layer}/{z}/{x}/{y}")
 def tile(
     key: str, layer: Literal["true", "false", "obs", "missing"], z: int, x: int, y: int
 ):
     require(0 <= z <= 22 and 0 <= x < 2**z and 0 <= y < 2**z, "瓦片越界。")
-    with auth:
-        connected()
+    global inflight
+    # 仅创建地图、切换账号时使用同一把锁，慢瓦片不再阻塞整幅地图。
+    with tile_slots:
+        with auth:
+            connected()
+            handle = fetcher(key, layer)
+            inflight += 1
         try:
-            return Response(
-                fetcher(key, layer).fetch_tile(x, y, z), media_type="image/png"
-            )
-        except Exception:
-            fetcher.cache_clear()
-            raise
+            data = cached_tile(handle, x, y, z)
+            return Response(data, media_type="image/png")
+        except Exception as exc:
+            # 只对地图标识失效重新申请，暂时性网络故障由 SDK 退避处理。
+            if not any(
+                t in str(exc).lower()
+                for t in ("map not found", "map id", "expired", "404")
+            ):
+                raise
+            with auth:
+                if fetcher(key, layer) is handle:
+                    fetcher.cache_clear()
+                renewed = fetcher(key, layer)
+            return Response(cached_tile(renewed, x, y, z), media_type="image/png")
+        finally:
+            with auth:
+                inflight -= 1
 
 
 class Asset(Model):

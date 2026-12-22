@@ -22,11 +22,18 @@ export function pack({ meta, files }) {
   return new Blob([size, body, ...files.map((f) => f.file)], { type: 'application/octet-stream' })
 }
 export async function unpack(blob) {
+  if (blob.size < 4) throw Error('项目文件不完整，请重新导出 .atlas。')
   const size = new DataView(await blob.slice(0, 4).arrayBuffer()).getUint32(0, true)
   if (size > 128 * 1024 * 1024 || size + 4 >= blob.size) throw Error('项目文件头无效。')
   const { kind, meta, files } = JSON.parse(await blob.slice(4, size + 4).text())
-  if (kind !== 'LandAtlas/2' || !meta.name || !Array.isArray(files) || files.length < 2)
+  if (kind !== 'LandAtlas/2' || typeof meta?.name !== 'string' || !meta.name.trim() || !Array.isArray(files) || files.length < 2)
     throw Error('请选择完整的 LandAtlas 项目。')
+  const seen = new Set()
+  for (const f of files) {
+    if (!Number.isInteger(f?.year) || f.year < 1 || f.year > 9999) throw Error('项目年份无效，请核对原始文件的年份。')
+    if (seen.has(f.year)) throw Error(f.year + ' 年重复，请核对项目后重新导出。')
+    seen.add(f.year)
+  }
   let start = size + 4
   const entries = files.map(({ name, size, year }) => {
     if (!Number.isSafeInteger(size) || size <= 0 || start + size > blob.size) throw Error('项目影像不完整。')

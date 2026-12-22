@@ -361,3 +361,190 @@ def test_geoserver_classification_only(plan, tmp_path, monkeypatch):
     monkeypatch.setenv("LANDATLAS_GEOSERVER_PASSWORD", "test")
     with pytest.raises(Issue, match="本机的 HTTP 地址"):
         GeoServer()
+
+
+def test_resume_never_requests_authorization(monkeypatch, tmp_path):
+    monkeypatch.setattr(app, "CRED", tmp_path / "missing")
+    monkeypatch.setattr(
+        app.subprocess, "run", lambda *a, **kw: pytest.fail("不得弹出授权窗口")
+    )
+    with pytest.raises(Issue, match="手动授权"):
+        app.connect(app.Login(project="test-project", resume=True))
+
+
+def test_tile_cache_and_expired_handle(monkeypatch):
+    from functools import lru_cache
+
+    calls = []
+
+    @lru_cache
+    def fake(key, layer):
+        def fetch(*coords):
+            calls.append(coords)
+            if len(calls) == 1:
+                raise Exception("Map not found")
+            return b"test-tile"
+
+        class Map:
+            fetch_tile = staticmethod(fetch)
+
+        return Map()
+
+    monkeypatch.setattr(app, "fetcher", fake)
+    monkeypatch.setattr(app, "state", {"connected": True, "project": "test-project"})
+    for _ in range(2):
+        assert app.tile("id", "true", 4, 2, 3).body == b"test-tile"
+    assert calls == [(2, 3, 4), (2, 3, 4)] and app.inflight == 0
+    app.cached_tile.cache_clear()
+
+
+def test_district_geometry(monkeypatch):
+    from . import reference
+    from shapely.geometry import box, mapping, shape
+
+    known = {
+        str(i): {"geometry": mapping(box(117 + i, 37, 118 + i, 38))} for i in (0, 1, 3)
+    }
+    monkeypatch.setattr(reference, "counties", lambda: known)
+    result = reference.area(reference.Selection(codes=list(known), periods=6))
+    polygon = shape(result["area"])
+    assert polygon.is_valid and polygon.area == 3 and len(polygon.geoms) == 2
+    assert result["scale"] >= 60
+    for codes in [["1", "1"], ["2"]]:
+        with pytest.raises(Issue):
+            reference.area(reference.Selection(codes=codes, periods=2))
+
+
+def test_local_classification_respects_polygon_and_nodata(monkeypatch, tmp_path, plan):
+    from . import reference
+    from rasterio.io import MemoryFile
+    from rasterio.transform import from_origin
+
+    monkeypatch.setattr(reference, "ROOT", tmp_path)
+    path = reference.path_for("clcd", 2020)
+    path.parent.mkdir()
+    plan.area["coordinates"][0].pop(2)
+    g = grid(plan)
+    data = np.ones((g["h"], g["w"]), dtype="uint8")
+    data[75, 20] = 0
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=g["w"],
+        height=g["h"],
+        count=1,
+        crs="EPSG:32650",
+        transform=from_origin(g["x"], g["y"], 30, 30),
+        nodata=0,
+        dtype="uint8",
+    ) as dst:
+        dst.write(data, 1)
+    with MemoryFile(reference.clip_clcd(2020, plan).body) as mem, mem.open() as ds:
+        out = ds.read(1)
+        assert ds.nodata == 0 and ds.crs.to_epsg() == 32650
+        assert out[75, 20] == 0 and out[75, 21] == 1 and out[20, 75] == 0
+    with pytest.raises(Issue, match="缺少"):
+        reference.clip_clcd(2025, plan)
+    with pytest.raises(Issue, match="越界"):
+        reference.tile("clcd", 2020, 7, 128, 0)
+
+
+def test_transport_reuses_discovery_only(monkeypatch):
+    from types import SimpleNamespace
+    from .transport import EarthTransport
+
+    calls = []
+
+    def request(method, url, **opts):
+        calls.append((url, opts["timeout"]))
+        return SimpleNamespace(headers={}, status_code=200, content=b"ok")
+
+    transport = EarthTransport()
+    monkeypatch.setattr(
+        transport.thread, "session", SimpleNamespace(request=request), raising=False
+    )
+    for _ in range(2):
+        transport.request("https://example.invalid/$discovery/rest")
+        transport.request("https://example.invalid/tiles/123")
+    assert len(calls) == 3 and all(opts == (12, 25) for _, opts in calls)
+
+
+@pytest.mark.parametrize(
+    "change, expected",
+    [
+        (lambda p: p["periods"][1].update(year=2020), "2020 年重复"),
+        (lambda p: p["periods"][0].update(cloud=135), "最大云量"),
+        (lambda p: p["periods"][0].update(end="2020-02-31"), "结束日"),
+        (lambda p: p["periods"][0].update(start="2020-06-01"), "前后有序"),
+        (lambda p: p["classes"][1].update(code=1), "编码"),
+        (lambda p: p["classes"][1].update(name=" 1 "), "名称"),
+        (lambda p: p["classes"][1].update(color="red"), "颜色"),
+        (lambda p: p["area"]["coordinates"][0].pop(), "闭合"),
+        (lambda p: p["area"].update(coordinates=[[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]]), "自交"),
+        (lambda p: p["samples"][0].update(geometry=dict(type="Point", coordinates=[36, 117])), "经纬度"),
+        (lambda p: p["samples"][0].update(geometry=dict(type="Point", coordinates=[116, 37])), "超出研究区"),
+        (lambda p: p["samples"][0].update(source="   "), "标签来源"),
+        (lambda p: p["samples"][0].update(year=2021), "不在当前年份"),
+        (lambda p: p["samples"][0].update(code=99), "未在地类字典"),
+        (lambda p: p["samples"][0].update(role="unknown"), "用途"),
+        (lambda p: p["samples"][1].update(geometry=p["samples"][0]["geometry"]), "重叠"),
+        (lambda p: p["samples"][1]["geometry"].update(coordinates=[117.770000001, 37.99]), "同一目标像元"),
+        (lambda p: p["samples"][3].update(parcel="0"), "同一地块"),
+    ],
+)
+def test_dirty_import(plan, change, expected):
+    # 提示必须能指出出错位置。失败时不得写任务或联系云端。
+    doc = plan.model_dump(mode="json")
+    change(doc)
+    client = TestClient(app.app, base_url="http://127.0.0.1:8765", headers={"X-LandAtlas": "3"})
+    r = client.post("/api/check-import", json=doc)
+    assert r.status_code in (400, 422), r.status_code
+    assert expected in r.json()["detail"]
+    assert "Traceback" not in r.text
+
+
+def test_incomplete_draft_permitted_but_not_training(plan):
+    plan.samples = plan.samples[:1]
+    plan.samples[0].reviewed = False
+    assert app.check_import(plan) == plan
+    with pytest.raises(Issue, match="尚未复核"):
+        check_labels(plan, 2020, grid(plan), "validate")
+
+
+def test_local_reference_comparison(tmp_path, monkeypatch):
+    from . import reference
+    from rasterio.transform import from_origin
+
+    monkeypatch.setattr(reference, "ROOT", tmp_path)
+    g = reference.ComparisonGrid(epsg=32650, x=500030, y=4000000, w=3, h=2, dx=30, dy=-30)
+    with pytest.raises(Issue, match="缺少"):
+        reference.compare_clcd(2020, g)
+    path = reference.path_for("clcd", 2020)
+    path.parent.mkdir()
+    with rasterio.open(path, "w", driver="GTiff", width=3, height=2, count=1, dtype="uint8",
+                       crs="EPSG:32650", transform=from_origin(500000, 4000000, 30, 30), nodata=0) as f:
+        f.write(np.array([[1, 2, 5], [4, 0, 9]], dtype="uint8"), 1)
+    # 项目向东偏移一个像元，边界以外只能返回缺测，不能重复边缘值。
+    assert reference.compare_clcd(2020, g).body == bytes([2, 5, 0, 0, 9, 0])
+    with pytest.raises(Issue, match="重合"):
+        reference.compare_clcd(2020, g.model_copy(update={"x": 550000}))
+    with rasterio.open(path, "r+") as f:
+        f.write(np.full((2, 3), 255, dtype="uint8"), 1)
+    with pytest.raises(Issue, match="未知编码"):
+        reference.compare_clcd(2020, g)
+    with pytest.raises(Issue, match="没有"):
+        reference.practice(2021)
+
+
+def test_corrupt_scene_does_not_disable_district_picker(tmp_path, monkeypatch):
+    from . import reference
+
+    monkeypatch.setattr(reference, "ROOT", tmp_path)
+    monkeypatch.setattr(reference, "districts", lambda: {"counties": ["示例县"], "lubei": []})
+    path = reference.path_for("true", 2020)
+    path.parent.mkdir()
+    path.write_bytes(b"broken")
+    info = reference.catalog()
+    assert info["counties"] == ["示例县"]
+    assert not info["scenes"] and "2020" in info["warnings"][0]

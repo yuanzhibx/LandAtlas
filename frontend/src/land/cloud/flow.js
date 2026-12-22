@@ -62,7 +62,9 @@ export function initial() {
 }
 
 export function cleanGeometry(doc) {
+  if (!doc || typeof doc !== 'object') throw Error('缺少有效的边界几何，请导出面状 GeoJSON。')
   if (doc.type === 'FeatureCollection') {
+    if (!Array.isArray(doc.features) || !doc.features.length) throw Error('没有可用的边界，请检查 GeoJSON 要素。')
     const all = doc.features.flatMap((f) => {
       const g = cleanGeometry(f)
       return g.type === 'Polygon' ? [g.coordinates] : g.coordinates
@@ -154,7 +156,7 @@ export async function handoff(plan, runs, name, fetchFile = api) {
 export function verifyCloud(meta, frames) {
   if (!meta?.cloud) return
   const { records } = meta.cloud
-  if (records.length !== frames.length) throw Error('年度记录不完整。')
+  if (!Array.isArray(records) || records.length !== frames.length) throw Error('年度记录不完整。')
   for (const f of frames) {
     const r = records.find((v) => v.year === f.year)
     if (!r || ['w', 'h', 'x', 'y', 'dx', 'dy', 'epsg'].some((k) => r.grid[k] !== f.grid[k]) || f.noData !== 0)

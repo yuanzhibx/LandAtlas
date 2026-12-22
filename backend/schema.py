@@ -11,7 +11,7 @@ from pyproj import CRS, Transformer
 from rasterio.features import rasterize
 from rasterio.transform import from_origin
 from shapely.geometry import shape
-from shapely import transform
+from shapely import STRtree, transform
 
 
 class Issue(Exception):
@@ -80,7 +80,18 @@ def asset_id(value):
 
 
 def geometry(doc, sample=False):
-    require(set(doc) <= {"type", "coordinates"}, "请仅提供几何类型和坐标。")
+    require(set(doc) == {"type", "coordinates"}, "几何需要类型和坐标，请检查 GeoJSON。")
+    # 部分几何库会替未闭合的环补点。导入时先拒绝，以免绘图和云端解析不同。
+    if doc["type"] in ("Polygon", "MultiPolygon"):
+        polygons = [doc["coordinates"]] if doc["type"] == "Polygon" else doc["coordinates"]
+        require(
+            isinstance(polygons, (list, tuple)) and polygons and all(
+                isinstance(poly, (list, tuple)) and poly and all(
+                    isinstance(ring, (list, tuple)) and len(ring) >= 4 and ring[0] == ring[-1]
+                    for ring in poly
+                ) for poly in polygons
+            ), "边界环未闭合或顶点不足，请确保首尾坐标一致且至少有三个不同顶点。",
+        )
     try:
         geo = shape(doc)
     except Exception:
@@ -114,10 +125,10 @@ def projection(epsg):
 
 
 def grid(plan):
-    require(
-        len(set(p.year for p in plan.periods)) == len(plan.periods),
-        "各期年份必须不同。",
-    )
+    seen = set()
+    for p in plan.periods:
+        require(p.year not in seen, f"{p.year} 年重复，请为每期选择不同的年份。")
+        seen.add(p.year)
     for p in plan.periods:
         require(
             p.start.year == p.year == p.end.year and p.start <= p.end,
@@ -138,11 +149,12 @@ def grid(plan):
             )
         if p.sensor == "asset":
             asset_id(p.asset)
-    for key in ("code", "name"):
-        require(
-            len({getattr(c, key) for c in plan.classes}) == len(plan.classes),
-            "地类编码和名称均需唯一。",
-        )
+    for key, title in (("code", "编码"), ("name", "名称")):
+        seen = set()
+        for c in plan.classes:
+            value = getattr(c, key)
+            require(value not in seen, f"地类{title}“{value}”重复，请修改后重试。")
+            seen.add(value)
     poly = transform(geometry(plan.area), projection(plan.epsg), interleaved=False)
     require(
         poly.is_valid and math.isfinite(poly.area) and poly.area > 0,
@@ -186,29 +198,43 @@ def check_labels(plan, year, g, stage, spent=()):
     codes = {c.code for c in plan.classes}
     occupied = np.zeros((g["h"], g["w"]), dtype="uint8")
     history = [(v["parcel"], geometry(v["geometry"], True)) for v in spent]
-    shapes = []
-    for s in plan.samples:
-        require(
-            s.year in [p.year for p in plan.periods] and s.code in codes and s.reviewed,
-            "请核对样本年份、地类及逐年复核状态。",
-        )
+    # 导入与训练使用同一套空间约束。按年份复用占用栅格，避免为每一年各分配一张大图。
+    importing = stage == "import"
+    entries = []
+    years = {p.year for p in plan.periods}
+    for index, s in enumerate(plan.samples, 1):
+        label = f"第 {index} 个样本（{s.year} 年，{s.parcel}）"
+        require(s.year in years, label + "不在当前年份列表中，请先添加对应年份。")
+        require(s.code in codes, label + f"的编码 {s.code} 未在地类字典中定义。")
+        require(importing or s.reviewed, label + "尚未复核，请核对影像后保存。")
         require(
             uses.setdefault(s.parcel, s.role) == s.role,
-            "同一地块不能跨训练、验证和测试集。",
+            label + "与同一地块的其他用途冲突，请勿混用训练、验证和测试样本。",
         )
-        geom = geometry(s.geometry, True)
-        require(area.covers(geom), f"样本 {s.parcel} 超出研究区。")
-        for other, old in shapes:
+        try:
+            geom = geometry(s.geometry, True)
+        except Issue as exc:
+            raise Issue(label + " · " + str(exc)) from None
+        require(area.covers(geom), label + "超出研究区，请核对经纬度和研究区。")
+        entries.append((s, geom, label))
+    tree = STRtree([entry[1] for entry in entries])
+    for i, (s, geom, label) in enumerate(entries):
+        for j in tree.query(geom, predicate="intersects"):
+            if j >= i:
+                continue
+            other, old, _ = entries[j]
             if s.year == other.year or s.role != other.role:
                 require(
-                    not geom.intersects(old)
-                    or geom.touches(old)
-                    and geom.geom_type == old.geom_type == "Polygon",
-                    "样本位置重复、标签重叠或跨用途。",
+                    geom.geom_type == old.geom_type == "Polygon" and geom.touches(old),
+                    label + f"与样本 {other.parcel} 位置重叠或跨用途，请移除重复标注。",
                 )
-        shapes.append((s, geom))
-        if s.year != year:
+    previous = None
+    for s, geom, label in sorted(entries, key=lambda item: item[0].year):
+        if not importing and s.year != year:
             continue
+        if previous is not None and previous != s.year:
+            occupied.fill(0)
+        previous = s.year
         if s.role == "test" and stage == "test":
             require(
                 not any(s.parcel == k or geom.intersects(o) for k, o in history),
@@ -229,10 +255,12 @@ def check_labels(plan, year, g, stage, spent=()):
             dtype="uint8",
         ).astype(bool)
         require(cells.any(), f"地块 {s.parcel} 未覆盖像元中心。")
-        require(not sub[cells].any(), "同一目标像元出现多个样本，请调整位置。")
+        require(not sub[cells].any(), label + "与其他样本落在同一目标像元，请调整位置。")
         sub[cells] = 1
         if stage == "test" or s.role != "test":
             selected.append(s)
+    if importing:
+        return selected
     for k, title in [("train", "训练"), ("valid", "验证"), ("test", "独立测试")]:
         if stage == "test" or k != "test":
             missing = [

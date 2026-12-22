@@ -1,18 +1,27 @@
-# LandAtlas V3.2.0 · 土地利用变化图谱
+# LandAtlas V3.3.0 · 土地利用变化图谱
 
-[下载 LandAtlas v3.2.0](https://github.com/yuanzhibx/LandAtlas/releases/download/v3.2.0/LandAtlas-v3.2.0.zip) · [发行说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v3.2.0) · [启动与 GEE 授权](docs/GEE使用说明.md)
+[下载 LandAtlas v3.3.0](https://github.com/yuanzhibx/LandAtlas/releases/download/v3.3.0/LandAtlas-v3.3.0.zip) · [发行说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v3.3.0) · [启动与 GEE 授权](docs/GEE使用说明.md)
 
 ### 快速开始
 
-1. 下载并解压 `LandAtlas-v3.2.0.zip`，安装 Python 3.12。此包已包含构建好的前端，无需安装 Node.js。GitHub 自动生成的 Source code 需按下文「开发与构建」安装。
+1. 下载并解压 `LandAtlas-v3.3.0.zip`，安装 Python 3.12。此包已包含构建好的前端，无需安装 Node.js。GitHub 自动生成的 Source code 需按下文「开发与构建」安装。
 2. 在 macOS 双击 [启动LandAtlas.command](启动LandAtlas.command)。首次启动需联网安装 Python 依赖。其他系统可按[手动启动说明](docs/GEE使用说明.md)操作。
 3. 打开 [LandAtlas 本机版](http://127.0.0.1:8765/)。本机已备好鲁北滨海平原数据时，默认显示 2000—2025 年转移图谱，点击右上角「导入数据」可切换项目。未配备样区数据时，进入导入页，可点击「体验模拟示例」。仅在线分类需要自己的 Google 账号和已开通 Earth Engine 的项目。
 
 **已有分类成果** 可离线导入分类栅格和旧版项目，继续使用转移矩阵、多期演变、分区统计和制图工具。**GEE 在线分类** 提供逐年影像筛选、地图标注、训练与验证、独立测试、分类栅格自动交接。原「影像监督分类」保留为本地兼容入口。GEE 预览和标注使用 OpenLayers，已验证的分类成果可按年发布到本机 GeoServer 并以 WMS 查看。
 
-V3.2.0 在本机运行，使用浏览器操作。发布包不含个人授权、任务记录、真实样本或研究栅格。原在线演示及单文件版仍为 V2.4.0。
+V3.3.0 在本机运行，使用浏览器操作。发布包不含个人授权、任务记录、真实样本或研究栅格。原在线演示及单文件版仍为 V2.4.0。
 
 [在线使用 V2.4.0](https://yuanzhibx.github.io/atlas/) · [下载 V2.4.0 单文件离线版](https://github.com/yuanzhibx/LandAtlas/releases/download/v2.4.0/LandAtlas-v2.4.0.html) · [版本说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.4.0)
+
+## V3.3.0 更新内容
+
+- [GEE 在线分类](http://127.0.0.1:8765/?gee=1) 支持恢复已授权项目、按需加载影像、地图重试和等待提示。已配置本机参考数据时，云端影像就绪前可先用参考图定位。
+- 支持山东全省、地级市、县区与跨市组合选区。已备好年度栅格时可按范围裁剪已有 CLCD 数据，生成多期变化图谱。
+- 「本机影像选样分类」提供无棣局部两期六波段练习，标注单独保存。导入影像、研究区和样本时会提示网格错位、无效值、越界及标注冲突。
+- 「研究工具 → CLCD 对照」支持按地类、年份和分区比较两套分类图，导出年度一致率、交并比和首末期变化方向。产品间一致性不能替代地面样本检验。
+
+**本机数据说明**　行政区按钮、练习影像和 CLCD 对照分别依赖本机县界、教学片段和山东年度参考数据。公开安装包不附带这些数据。未配置时仍可导入自己的影像，绘制或导入研究区后进行 GEE 分类。详见[本机数据配置](docs/GEE使用说明.md#本机数据配置)。
 
 ## V3.2.0 更新内容
 

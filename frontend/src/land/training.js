@@ -39,11 +39,13 @@ export function checkSamples(samples, frames, classes) {
   const ids = new Set(classes.map((c) => c.code)),
     seen = new Set()
   if (!Array.isArray(samples)) throw Error('样本格式不正确。')
-  return samples.map(({ year, code, k, test }) => {
+  return samples.map((sample, i) => {
+    const { year, code, k, test } = sample || {}
+    const label = '第 ' + (i + 1) + ' 个样本'
     if (!Number.isInteger(k) || !lookup.get(year)?.valid[k] || !ids.has(code) || typeof test !== 'boolean')
-      throw Error('请检查样本年份、地类编码、像元位置及用途。')
+      throw Error(label + '无效，请检查年份、编码、用途及位置是否落在有效像元内。')
     const key = year + '-' + k
-    if (seen.has(key)) throw Error('同一年、同一像元只能有一个样本。')
+    if (seen.has(key)) throw Error(label + '与已有样本重复，同一年、同一像元只能有一个样本。')
     seen.add(key)
     return { year, code, k, test }
   })

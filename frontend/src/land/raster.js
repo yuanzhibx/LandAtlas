@@ -1,4 +1,5 @@
 import { fromArrayBuffer } from 'geotiff'
+import { checkGrid } from './importChecks.js'
 import { readClcd } from './clcd.js'
 import { pilot, classifyGrid } from './analysis'
 
@@ -38,18 +39,28 @@ export async function readTif(buffer, base, raw = false) {
     throw Error('影像较大，请先裁剪研究区。')
   if (!raw && bands !== 1) throw Error('分类成果应为单波段，请检查数据入口。')
   const grid = { epsg, x, y, dx, dy, w, h, bands, area: Math.abs(dx * dy) / 10000 }
-  if (base && Object.keys(grid).some((k) => Math.abs(grid[k] - base[k]) > 1e-6))
-    throw Error('各期的投影、尺寸、分辨率、波段数量及网格原点必须一致。')
+  checkGrid(grid, base)
   const nd = im.getGDALNoData(),
     layers = await im.readRasters()
   const valid = new Uint8Array(w * h).fill(1)
-  for (const band of layers)
-    for (let k = 0; k < band.length; k++) if (!Number.isFinite(band[k]) || band[k] === nd) valid[k] = 0
+  for (const [i, band] of layers.entries()) {
+    if (band.length !== w * h) throw Error('波段数据不完整，请重新导出影像。')
+    for (let k = 0; k < band.length; k++) {
+      if (band[k] === nd || (Number.isNaN(nd) && Number.isNaN(band[k]))) valid[k] = 0
+      else if (!Number.isFinite(band[k])) {
+        throw Error('第 ' + (i + 1) + ' 波段第 ' + (Math.floor(k / w) + 1) + ' 行、第 ' + (k % w + 1) + ' 列存在未声明的非有限值，请将缺测像元设为 NoData。')
+      }
+    }
+  }
   if (!raw) {
     const values = Float64Array.from(layers[0])
     for (let k = 0; k < values.length; k++) {
       if (!valid[k]) values[k] = NaN
-      else if (!Number.isSafeInteger(values[k])) throw Error('分类栅格必须为整数编码。')
+      else if (!Number.isSafeInteger(values[k])) {
+        const value = Number(values[k].toPrecision(7))
+        const note = Number.isInteger(value) ? '地类值超出整数精度或含微小小数' : '发现非整数地类值 ' + value
+        throw Error(note + '，请用整数编码的分类图。连续光谱数据请选“影像监督分类”。')
+      }
     }
     return { grid, values, noData: nd }
   }

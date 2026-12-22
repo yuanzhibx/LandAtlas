@@ -418,3 +418,92 @@
     height: 100%;
   }
 }
+
+.scene .map-source {
+  position: absolute;
+  top: 12px;
+  left: 44px;
+  max-width: calc(100% - 168px);
+  background: #112f42eb;
+  color: white;
+  padding: 5px 9px;
+  border-radius: 5px;
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 2;
+}
+.district-picker {
+  display: grid;
+  gap: 9px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.district-picker .quick-areas button,
+.map-processing button:not(.primary) {
+  border: 1px solid #b0cdd2;
+}
+.district-picker .quick-areas button {
+  flex: 1 0 auto;
+  padding: 8px 5px;
+  font-size: 13px;
+}
+.district-picker .pair {
+  margin-top: 9px;
+}
+.county-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 7px;
+  padding: 10px 0;
+}
+.county-list input {
+  accent-color: var(--sea);
+}
+.district-picker .chosen-names {
+  max-height: 80px;
+  overflow: auto;
+  padding-bottom: 6px;
+}
+.map-processing button {
+  padding: 9px 11px;
+  flex: 1 0 auto;
+}
+.cover-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  padding-bottom: 8px;
+}
+.cover-key i {
+  display: inline-block;
+  height: 10px;
+  width: 10px;
+  margin-right: 4px;
+  border-radius: 2px;
+}
+.period-row .fill-years {
+  font: 600 13px var(--numbers);
+}
+.cloud-shell .map-head,
+.cloud-shell .district-picker .split {
+  margin-bottom: 0;
+}
+.practice-link, .map-delay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 7px 10px;
+  margin-top: 6px;
+  border-radius: 8px;
+  background: #edf6f4;
+  color: #204e49;
+  font-size: 13px;
+}
+.practice-link button, .map-delay button {
+  padding: 5px 8px;
+  color: #07685f;
+  background: white;
+  border: 1px solid #9fc8c2;
+}

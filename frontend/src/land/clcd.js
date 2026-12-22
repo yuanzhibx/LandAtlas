@@ -14,6 +14,10 @@ const colors = [
   '#39b79f',
 ]
 
+export function clcdClasses() {
+  return names.map((name, i) => ({ code: i + 1, name, color: colors[i], values: [i + 1] }))
+}
+
 // 大网格通道只接受 CLCD 原生投影及九类编码，普通 GeoTIFF 仍走通用导入。
 export function checkClcdGrid(image, grid) {
   const keys = image.getGeoKeys()
@@ -57,10 +61,13 @@ export async function readClcd(buffer, grid) {
   // 0 是 NoData，1 至 9 对应九个地类。复用原字节缓冲区，避免中转为浮点数组。
   const [raw] = await image.readRasters()
   const data = new Int8Array(raw.buffer, raw.byteOffset, raw.length)
+  let any = false
   for (let k = 0; k < raw.length; k++) {
     if (raw[k] > 9) throw Error('CLCD 含未知地类编码 ' + raw[k] + '。')
+    if (raw[k]) any = true
     data[k] = raw[k] - 1
   }
+  if (!any) throw Error('本期全部为 NoData，请核对研究区和裁剪范围。')
   return data
 }
 
@@ -92,7 +99,7 @@ export async function openClcd(name, entries) {
     grid,
     source: 'CLCD · 本地分类图',
     clcd: true,
-    classes: names.map((name, i) => ({ code: i + 1, name, color: colors[i], values: [i + 1] })),
+    classes: clcdClasses(),
     async load(year) {
       if (cache.has(year)) return cache.get(year)
       try {

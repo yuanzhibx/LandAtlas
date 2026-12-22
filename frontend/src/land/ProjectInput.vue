@@ -1,13 +1,13 @@
 <script setup>
 import { ref, shallowRef, computed, watch, onMounted, nextTick, defineAsyncComponent } from 'vue'
 import { readTif, demo } from './raster'
-import { fileYear, yearIssues, fileIssue, rasterError } from './importChecks.js'
+import { fileYear, yearIssues, fileIssue, rasterError, checkOverlap } from './importChecks.js'
 import { openClcd } from './clcd.js'
 import { palette, classifyGrid } from './analysis'
 import { rgba } from './colors'
 import { checkSamples, polygonCells, algorithms, classify } from './training'
 import { storage, plain, downloadProject, unpack, sameGrid, jsonFile } from './archive'
-import { verifyCloud } from './cloud/flow.js'
+import { api, verifyCloud } from './cloud/flow.js'
 import MapSheet from './MapSheet.vue'
 import { example } from './example.js'
 import Report from './Report.vue'
@@ -23,6 +23,34 @@ async function receive(bundle) {
     clear()
     error.value=reason
   } else cloudWindow.value?.close()
+}
+// 这条路径只读取本机六波段影像，使用浏览器内的分类器。独立保存练习标注，绝不覆盖常规导入草稿。
+const practice = ref(false)
+async function enterPractice() {
+  if (busy.value) return
+  busy.value = true
+  importError.value = ''
+  try {
+    const previous = await storage('practice').catch(() => null)
+    const action = previous ? '继续上次的本机分类练习？' : '用空样本开始本机分类练习？'
+    if (!confirm(action + '只使用无棣局部的两景影像，保留 GEE 草稿。已提交的云端任务不会取消。')) return
+    if (previous) return await receive(previous)
+    const files = []
+    for (const year of [2020, 2025]) {
+      const data = await api('reference/practice/' + year, undefined, true)
+      files.push({ year, file: new File([data], '无棣_' + year + '.tif', { type: 'image/tiff' }) })
+    }
+    await receive({ files, meta: {
+      name: '无棣局部 · 本机练习', raw: true, practice: true, complete: false, samples: [],
+      source: '本机 Landsat 8（2020-04-22）与 Landsat 9（2025-04-28）',
+      classes: [{code: 1, name: '强植被信号', color: '#148454'}, {code: 2, name: '弱植被信号', color: '#dfb65d'}],
+      rgb: [1, 2, 3], algorithm: 'forest',
+    } })
+  } catch (e) {
+    importError.value = e.message
+  } finally {
+    busy.value = false
+  }
 }
 const props = defineProps({ closable: Boolean, active: Object, sample: Object })
 const emit = defineEmits(['apply', 'close'])
@@ -84,6 +112,7 @@ const counts = computed(() =>
   }),
 )
 function clear() {
+  practice.value = false
   cloudMeta.value=null
   prepared.value = null
   loaded.value = []
@@ -178,11 +207,12 @@ function setClasses(dict) {
     !dict.length ||
     dict.length > 256 ||
     dict.some(
-      (c) => !Number.isSafeInteger(c.code) || typeof c.name !== 'string' || !/^#[0-9a-f]{6}$/i.test(c.color),
+      (c) => !c || !Number.isSafeInteger(c.code) || typeof c.name !== 'string' || !/^#[0-9a-f]{6}$/i.test(c.color),
     ) ||
-    new Set(dict.map((c) => c.code)).size !== dict.length
+    new Set(dict.map((c) => c.code)).size !== dict.length ||
+    dict.some((c) => !c.name.trim()) || new Set(dict.map((c) => c.name.trim())).size !== dict.length
   )
-    throw Error('分类模板需包含唯一整数编码、名称和颜色。')
+    throw Error('分类模板需要唯一的整数编码、非空且不重复的名称和有效颜色。')
   if (samples.value.length && !confirm('应用模板会清空当前样本。确认已经保存标注并继续？')) return
   classes.value = dict.map((c) => ({
     name: c.name,
@@ -212,6 +242,7 @@ function bundle() {
     meta: plain({
       name: name.value.trim(),
       raw: raw.value,
+      practice: practice.value,
       clcd: clcd.value,
       source: source.value,
       classes: classes.value,
@@ -251,10 +282,11 @@ async function read(meta = null) {
       if (!raw.value)
         for (const v of f.values) {
           if (Number.isFinite(v)) values.add(v)
-          if (values.size > 256) throw Error('原值超过 256 个，请先重分类。')
+          if (values.size > 256) throw rasterError(file, year, Error('地类超过 256 种，请先合并类别，连续影像请选择监督分类。'))
         }
       frames.push({ ...f, year })
     }
+    checkOverlap(frames, raw.value)
     verifyCloud(meta,frames)
     if (!raw.value && !values.size) throw Error('找不到有效像元。')
     classes.value = []
@@ -272,7 +304,7 @@ async function read(meta = null) {
     await nextTick()
     if (meta?.complete) await prepare(true)
   } catch (e) {
-    error.value = e.message
+    error.value = /[一-龥]/.test(e.message) ? e.message : '数据不完整，请检查文件、地类字典和标注后重试。'
   } finally {
     busy.value = false
     progress.value = ''
@@ -281,7 +313,7 @@ async function read(meta = null) {
 function apply(p) {
   const snap = bundle()
   Object.assign(p, { meta: { ...snap.meta, complete: true }, files: snap.files })
-  if (source.value.trim()) p.source = source.value.trim()
+  if (source.value.trim()) p.source = source.value.trim() + (practice.value ? ' · 本机' + algorithms[algorithm.value] : '')
   if (settings.value?.doc) p.meta.settings = plain(settings.value)
   emit('apply', p)
   clear()
@@ -295,6 +327,7 @@ async function restore(record, edit = false) {
   const { meta, files: list } = record
   cloudMeta.value=meta.cloud||null
   raw.value = !!meta.raw
+  practice.value = raw.value && meta.practice === true
   clcd.value = !!meta.clcd
   name.value = meta.name
   source.value = String(meta.source || '')
@@ -320,11 +353,17 @@ async function updateSlots() {
   }
 }
 onMounted(updateSlots)
-defineExpose({ updateSlots })
+function openCloud() {
+  importError.value = ''
+  opened.value = true
+  cloudWindow.value.showModal()
+}
+defineExpose({ updateSlots, openCloud })
 async function forget() {
   if (!confirm('清除此浏览器保存的项目、本地草稿和 GEE 草稿？已下载文件和本机服务任务不受影响。')) return
   try {
     await storage('draft', null)
+    await storage('practice', null)
     await storage('active', null)
     await storage('gee-work', null)
     await updateSlots()
@@ -365,10 +404,10 @@ function saveDraft() {
     return
   }
   const snap = bundle()
-  storage('draft', snap)
+  storage(practice.value ? 'practice' : 'draft', snap)
     .then(() => {
       saved.value = '草稿已保存在本机'
-      draft.value = true
+      if (!practice.value) draft.value = true
     })
     .catch(() => {
       saved.value = '自动保存失败，请下载项目文件。'
@@ -523,7 +562,7 @@ async function prepare(auto = false) {
     showResult.value = raw.value
     if (!raw.value || auto) apply(prepared.value)
   } catch (e) {
-    error.value = e.message
+    error.value = /[一-龥]/.test(e.message) ? e.message : '数据不完整，请检查文件、地类字典和标注后重试。'
   } finally {
     busy.value = false
     progress.value = ''
@@ -542,7 +581,7 @@ async function prepare(auto = false) {
       <template v-if="!ready">
         <div class="segmented" role="group" aria-label="数据来源">
           <button :aria-pressed="!raw" @click="reset(false)">导入分类成果</button>
-          <button :aria-pressed="false" @click="importError='';opened=true;cloudWindow.showModal()">GEE 在线分类</button>
+          <button :aria-pressed="false" @click="openCloud">GEE 在线分类</button>
         </div>
         <button class="legacy" :aria-pressed="raw" @click="reset(true)">影像监督分类（本地兼容）</button>
         <label v-if="!raw" class="clcd-option"
@@ -669,6 +708,7 @@ async function prepare(auto = false) {
           </div>
         </div>
         <template v-if="raw">
+          <p v-if="practice">无棣局部 · 本机六波段练习，独立保存。先逐年选择训练点和验证点，再运行分类。练习标签只用于课堂演示。</p>
           <div class="bar">
             <label v-for="(v, i) in ['R', 'G', 'B']"
               >{{ v }}
@@ -770,6 +810,6 @@ async function prepare(auto = false) {
     <p v-if="ready && error" ref="notice" role="alert">{{ error }}</p>
   </section>
   <dialog ref="cloudWindow" class="cloud-dialog" @close="opened=false;updateSlots()" @cancel.prevent="!busy && cloudWindow.close()">
-    <Workspace v-if="opened" :existing="active?.meta?.cloud ? active.meta : null" :busy="busy" :import-error="importError" @apply="receive" @close="cloudWindow.close()"/>
+    <Workspace v-if="opened" :existing="active?.meta?.cloud ? active.meta : null" :busy="busy" :import-error="importError" @apply="receive" @practice="enterPractice" @close="cloudWindow.close()"/>
   </dialog>
 </template>

@@ -6,6 +6,7 @@ import Feature from 'ol/Feature.js'
 import Overlay from 'ol/Overlay.js'
 import GeoJSON from 'ol/format/GeoJSON.js'
 import Point from 'ol/geom/Point.js'
+import Polygon, { fromExtent } from 'ol/geom/Polygon.js'
 import LineString from 'ol/geom/LineString.js'
 import TileLayer from 'ol/layer/Tile.js'
 import VectorLayer from 'ol/layer/Vector.js'
@@ -24,13 +25,15 @@ const props = defineProps({
   run: [String, Boolean],
   layer: String,
   wms: String,
+  reference: Object,
+  retry: Number,
   samples: { type: Array, default: () => [] },
   classes: { type: Array, default: () => [] },
   tool: { type: String, default: 'pan' },
   year: Number,
   selected: Number,
 })
-const emit = defineEmits(['draw', 'select', 'error'])
+const emit = defineEmits(['draw', 'select', 'error', 'display'])
 const waiting = ref(false), host = ref(), tooltip = ref(), hover = ref(''),
   coords = ref(''), vertices = ref([])
 const json = new GeoJSON({ featureProjection: 'EPSG:3857' })
@@ -38,15 +41,59 @@ const border = new VectorSource({ wrapX: false })
 const samples = new VectorSource({ wrapX: false })
 const sketch = new VectorSource({ wrapX: false })
 const sampleLayer = new VectorLayer({ source: samples })
+const base = new TileLayer()
+// 研究区内的云端缺测像元保持空白，禁止下面的参考图透出来。
+const backing = new VectorLayer({
+  source: border,
+  visible: false,
+  style: new Style({ fill: new Fill({ color: '#e4eff1' }) }),
+})
+const shade = new VectorLayer({
+  source: new VectorSource({ wrapX: false }),
+  style: new Style({ fill: new Fill({ color: '#f4f8f8a8' }) }),
+})
+function dimOutside() {
+  const source = shade.getSource()
+  source.clear()
+  const shape = border.getFeatures()[0]?.getGeometry()
+  if (!shape) return
+  const polygons = shape.getType() === 'MultiPolygon' ? shape.getCoordinates() : [shape.getCoordinates()]
+  const world = fromExtent(map.getView().getProjection().getExtent()).getCoordinates()[0]
+  // 整个研究区外的底图变浅，面内的空洞也维持同样提示。
+  source.addFeature(new Feature(new Polygon([world, ...polygons.map(rings => rings[0])])))
+  for (const rings of polygons)
+    for (const hole of rings.slice(1)) source.addFeature(new Feature(new Polygon([hole])))
+}
 const raster = new TileLayer()
+const display = ref('idle'), baseError = ref(false)
+function show(status) {
+  display.value = status
+  backing.setVisible(status === 'ready' && !!props.reference)
+  shade.setVisible(!!props.reference)
+  raster.setOpacity(status === 'ready' ? 1 : 0)
+  emit('display', status)
+}
+function backdrop() {
+  backing.setVisible(display.value === 'ready' && !!props.reference)
+  shade.setVisible(!!props.reference)
+  baseError.value = false
+  const url = props.reference?.url
+  if (!url) return base.setSource(null)
+  const source = new XYZ({ url, wrapX: false, minZoom: 6, maxZoom: 13, transition: 0,
+    interpolate: props.reference.photo })
+  source.on('tileloaderror', () => {
+    if (source === base.getSource()) baseError.value = true
+  })
+  base.setSource(source)
+}
 const outline = new VectorLayer({
   source: border,
-  style: () => new Style({
-    stroke: new Stroke({ color: props.run || props.wms ? '#fff' : '#08776e', width: 2, lineDash: [8, 5] }),
-    fill: new Fill({ color: props.run || props.wms ? 'transparent' : '#08776e17' }),
-  }),
+  style: [
+    new Style({ stroke: new Stroke({ color: '#123345bf', width: 3.5 }) }),
+    new Style({ stroke: new Stroke({ color: '#fff', width: 2, lineDash: [8, 5] }) }),
+  ],
 })
-let map, tip
+let map, tip, delay, stopListening
 
 function fit() {
   const extent = border.getExtent()
@@ -56,6 +103,7 @@ function region() {
   border.clear()
   try {
     if (props.area) border.addFeatures(json.readFeatures(props.area))
+    dimOutside()
     fit()
   } catch {
     emit('error', '边界无效，请核对经纬度坐标。')
@@ -83,13 +131,15 @@ function redraw() {
   })
 }
 function layer() {
+  clearTimeout(delay)
+  stopListening?.()
+  raster.setSource(null)
   waiting.value = false
+  show('idle')
   outline.changed()
   const extent = border.getExtent()
-  if ((!props.run && !props.wms) || isEmpty(extent)) {
-    raster.setSource(null)
-    return
-  }
+  if ((!props.run && !props.wms) || isEmpty(extent)) return
+  show('loading')
   raster.setExtent(extent)
   const source = props.wms
     ? new TileWMS({
@@ -101,12 +151,23 @@ function layer() {
     })
     : new XYZ({
       url: '/api/tiles/' + props.run + '/' + props.layer + '/{z}/{x}/{y}',
+      transition: 0,
       maxZoom: 20,
       wrapX: false,
     })
   let pending = 0, failed = false
+  // 浏览器单次只发一批瓦片，第一批返回时其余瓦片可能仍在队列里。
+  function completed() {
+    if (raster.getSource() === source && !pending && !failed && received) {
+      map.un('rendercomplete', completed)
+      show('ready')
+    }
+  }
+  let received = false
   source.on('tileloadstart', () => {
-    if (raster.getSource() === source) waiting.value = ++pending > 0
+    if (raster.getSource() !== source || failed) return
+    pending++
+    waiting.value = true
   })
   const done = (event) => {
     if (raster.getSource() !== source) return
@@ -114,12 +175,19 @@ function layer() {
     waiting.value = pending > 0
     if (event.type === 'tileloaderror' && !failed) {
       failed = true
-      emit('error', props.wms ? 'GeoServer 成果图层加载失败，请重试。' :
-        '预览瓦片不可用，请检查授权、配额或切换图层重试。')
-    }
+      show('failed')
+      waiting.value = false
+      raster.setSource(null)
+      if (props.wms) emit('error', 'GeoServer 成果图层加载失败，请重试。')
+      stopListening?.()
+    } else received = true
   }
   source.on(['tileloadend', 'tileloaderror'], done)
-  raster.setSource(source)
+  map.on('rendercomplete', completed)
+  stopListening = () => map.un('rendercomplete', completed)
+  // 让首屏本机瓦片先占用浏览器连接，弱网下也能立即定位。
+  if (props.reference && props.run) delay = setTimeout(() => raster.setSource(source), 250)
+  else raster.setSource(source)
 }
 const line = new Style({ stroke: new Stroke({ color: '#df7e39', width: 3 }) })
 const dot = new Style({ image: new Circle({
@@ -151,7 +219,8 @@ function sampleAt(pixel) {
   })
 }
 watch(() => props.area, () => { region(); layer() })
-watch(() => [props.run, props.layer, props.wms], layer)
+watch(() => [props.run, props.layer, props.wms, props.retry], layer)
+watch(() => props.reference?.url, backdrop)
 watch(() => [props.samples, props.classes, props.year, props.selected], redraw, { deep: true })
 watch(() => [props.tool, props.year], () => { vertices.value = [] })
 watch(vertices, stroke, { deep: true })
@@ -162,12 +231,15 @@ onMounted(() => {
     view: new View({ center: fromLonLat([117.78, 38]), zoom: 13, minZoom: 2, maxZoom: 20 }),
     controls: controls({ attribution: false, rotate: false }).extend([new ScaleLine()]),
     interactions: interactions({ doubleClickZoom: false, altShiftDragRotate: false, pinchRotate: false }),
-    layers: [raster, outline, sampleLayer, new VectorLayer({ source: sketch })],
+    maxTilesLoading: 4,
+    layers: [base, shade, backing, raster, outline, sampleLayer, new VectorLayer({ source: sketch })],
     overlays: [tip],
   })
+  backdrop()
   region()
   redraw()
   layer()
+  map.on('change:size', fit)
   map.on('pointermove', (event) => {
     const [lon, lat] = toLonLat(event.coordinate)
     coords.value = lon.toFixed(5) + '°  ' + lat.toFixed(5) + '°'
@@ -186,18 +258,21 @@ onMounted(() => {
     else vertices.value.push(xy)
   })
 })
-onUnmounted(() => map?.dispose())
+onUnmounted(() => { clearTimeout(delay); stopListening?.(); map?.dispose() })
 </script>
 <template>
   <div class="scene">
     <div ref="host" class="gee-map" tabindex="0" :class="{ drawing: tool !== 'pan' }" aria-label="研究区与样本地图"></div>
     <div ref="tooltip" class="scene-tooltip" v-show="hover">{{ hover }}</div>
+    <div v-if="reference && display !== 'ready'" class="map-source">
+      {{ baseError ? '本机底图读取失败' : reference.label }}
+    </div>
     <button class="fit" @click="fit">回到研究区</button>
     <div v-if="vertices.length" class="sketch">
       {{ vertices.length }} 个顶点 <button @click="vertices.pop()">撤销顶点</button>
       <button :disabled="vertices.length < 3" class="primary" @click="finish">完成绘制</button>
     </div>
-    <div class="coordinates" v-if="waiting">正在加载影像…</div>
+    <div class="coordinates" v-if="waiting || display === 'loading'">正在加载影像…</div>
     <div class="coordinates" v-else>{{ coords || '经纬度 · WGS 84' }}</div>
   </div>
 </template>
