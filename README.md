@@ -1,6 +1,6 @@
 # LandAtlas V3.4.0 · 土地利用变化图谱
 
-[V3.4.0 更新日志](CHANGELOG.md) · [全部发行版](https://github.com/yuanzhibx/LandAtlas/releases) · [下载上一版 v3.3.0](https://github.com/yuanzhibx/LandAtlas/releases/download/v3.3.0/LandAtlas-v3.3.0.zip) · [上一版发行说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v3.3.0) · [启动与 GEE 授权](docs/GEE使用说明.md)
+[下载 LandAtlas v3.4.0](https://github.com/yuanzhibx/LandAtlas/releases/download/v3.4.0/LandAtlas-v3.4.0.zip) · [发行说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v3.4.0) · [更新日志](CHANGELOG.md) · [启动与 GEE 授权](docs/GEE使用说明.md)
 
 ### 快速开始
 
