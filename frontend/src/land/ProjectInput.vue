@@ -2,7 +2,7 @@
 import { ref, shallowRef, computed, watch, onMounted, nextTick, defineAsyncComponent } from 'vue'
 import { readTif, demo } from './raster'
 import { fileYear, yearIssues, fileIssue, rasterError, checkOverlap } from './importChecks.js'
-import { openClcd } from './clcd.js'
+import { clcdClasses, openClcd } from './clcd.js'
 import { palette, classifyGrid } from './analysis'
 import { rgba } from './colors'
 import { checkSamples, polygonCells, algorithms, classify } from './training'
@@ -13,6 +13,7 @@ import { example } from './example.js'
 import Report from './Report.vue'
 import AtlasIcon from './AtlasIcon.vue'
 const Workspace=defineAsyncComponent(()=>import('./cloud/Workspace.vue'))
+const startRegion = ref(''), referenceCatalog = shallowRef(null)
 const opened=ref(false),cloudWindow=ref(),cloudMeta=shallowRef(null),importError=ref('')
 async function receive(bundle) {
   importError.value=''
@@ -23,6 +24,47 @@ async function receive(bundle) {
     clear()
     error.value=reason
   } else cloudWindow.value?.close()
+}
+// 本机已有的分类成果和离线练习放在导入页，避免把分类图误当成卫星影像。
+const localOptions = shallowRef(null)
+async function localFiles(e) {
+  if (!e.target.open) return
+  localOptions.value = null
+  try {
+    const [catalog, work] = await Promise.all([api('reference'), storage('gee-work')])
+    const plan = work?.plan
+    const supported = plan?.area && plan.epsg === 32650 && plan.scale >= 30 &&
+      plan.periods.every(p => catalog.clcd.includes(p.year))
+    localOptions.value = {
+      practice: [2020, 2025].every(y => catalog.scenes[y]?.practice),
+      region: supported ? { name: work.name, plan: { ...plan, samples: [] } } : null,
+    }
+  } catch {
+    localOptions.value = {}
+  }
+}
+async function localAtlas() {
+  const { name, plan } = localOptions.value.region
+  busy.value = true
+  error.value = ''
+  try {
+    const files = []
+    for (const { year } of plan.periods) {
+      progress.value = '正在裁剪 ' + year + ' 年数据…'
+      const body = await api('reference/clcd/' + year, plan, true)
+      files.push({ year, file: new File([body], 'CLCD_' + year + '.tif', { type: 'image/tiff' }) })
+    }
+    await receive({ files, meta: {
+      name, source: 'CLCD · 本机已有地类 · 最近邻 ' + plan.scale + ' m',
+      complete: true, raw: false, clcd: false, samples: [],
+      classes: clcdClasses().map(c => ({ ...c, mapping: String(c.code) })),
+    } })
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    busy.value = false
+    progress.value = ''
+  }
 }
 // 这条路径只读取本机六波段影像，使用浏览器内的分类器。独立保存练习标注，绝不覆盖常规导入草稿。
 const practice = ref(false)
@@ -47,7 +89,7 @@ async function enterPractice() {
       rgb: [1, 2, 3], algorithm: 'forest',
     } })
   } catch (e) {
-    importError.value = e.message
+    error.value = e.message
   } finally {
     busy.value = false
   }
@@ -271,7 +313,8 @@ async function read(meta = null) {
       progress.value = '读取 ' + year + ' 年'
       let f
       try {
-        f = await readTif(await file.arrayBuffer(), frames[0]?.grid, raw.value)
+        const laiwu = meta?.cloud?.local && meta.cloud.records?.every(r => r.project === 'local:laiwu')
+        f = await readTif(await file.arrayBuffer(), frames[0]?.grid, raw.value, laiwu)
         if (raw.value ? !f.valid.some(Boolean) : !f.values.some(Number.isFinite))
           throw Error('没有有效像元，请核对缺测值和裁剪范围。')
       } catch (e) {
@@ -346,26 +389,40 @@ async function loadSlot(slot) {
 async function updateSlots() {
   try {
     draft.value = !!(await storage('draft'))
-    cloudDraft.value = !!(await storage('gee-work'))
+    cloudDraft.value = !!(await storage('gee-work') || await storage('gangcheng-work') || await storage('laiwu-work') || await storage('laiwu-assisted-work'))
     previous.value = !!(await storage('active'))
   } catch {
     saved.value = '浏览器无法保存，请下载项目文件。'
   }
 }
 onMounted(updateSlots)
-function openCloud() {
+let opening = 0
+async function openCloud(region = '') {
+  if (!cloudWindow.value || cloudWindow.value.open) return
+  const request = ++opening
   importError.value = ''
-  opened.value = true
+  opened.value = false
   cloudWindow.value.showModal()
+  // 入口只加载本机县界清单。影像及任务的来源由工作区按选区确定。
+  const catalog = await api('reference').catch(() => null)
+  if (request !== opening || !cloudWindow.value?.open) return
+  referenceCatalog.value = catalog
+  startRegion.value = region
+  opened.value = true
 }
 defineExpose({ updateSlots, openCloud })
 async function forget() {
-  if (!confirm('清除此浏览器保存的项目、本地草稿和 GEE 草稿？已下载文件和本机服务任务不受影响。')) return
+  if (!confirm('清除此浏览器保存的项目、本地草稿、钢城区、莱芜区草稿（含辅助版修改）和 GEE 草稿？已下载文件和本机服务任务不受影响。')) return
   try {
     await storage('draft', null)
     await storage('practice', null)
     await storage('active', null)
     await storage('gee-work', null)
+    await storage('gangcheng-work', null)
+    await storage('gee-steel-archive', null)
+    await storage('laiwu-work', null)
+    await storage('laiwu-assisted-work', null)
+    await storage('gee-laiwu-archive', null)
     await updateSlots()
     saved.value = '已清除本机缓存。'
   } catch (e) {
@@ -581,7 +638,7 @@ async function prepare(auto = false) {
       <template v-if="!ready">
         <div class="segmented" role="group" aria-label="数据来源">
           <button :aria-pressed="!raw" @click="reset(false)">导入分类成果</button>
-          <button :aria-pressed="false" @click="openCloud">GEE 在线分类</button>
+          <button :aria-pressed="false" @click="openCloud()">GEE 在线分类</button>
         </div>
         <button class="legacy" :aria-pressed="raw" @click="reset(true)">影像监督分类（本地兼容）</button>
         <label v-if="!raw" class="clcd-option"
@@ -670,6 +727,17 @@ async function prepare(auto = false) {
           ><button v-if="previous" @click="loadSlot('active')">恢复项目</button>
           <button v-if="draft || previous || cloudDraft" @click="forget">清除缓存</button>
         </div>
+        <details v-if="!files.length" @toggle="localFiles">
+          <summary>本机课堂数据</summary>
+          <p v-if="!localOptions">正在检查本机数据…</p>
+          <template v-else>
+            <button v-if="localOptions.practice" @click="enterPractice">离线选样练习</button>
+            <button v-if="localOptions.region" @click="localAtlas">
+              用已有 CLCD 分析{{ localOptions.region.name }} · {{ localOptions.region.plan.periods.map(p => p.year).join('、') }}
+            </button>
+            <p v-if="!localOptions.region && !localOptions.practice">本机没有可用的课堂数据。</p>
+          </template>
+        </details>
         <small>本机分析与自动保存。共享设备使用后请清除缓存。</small>
       </template>
       <template v-else>
@@ -810,6 +878,8 @@ async function prepare(auto = false) {
     <p v-if="ready && error" ref="notice" role="alert">{{ error }}</p>
   </section>
   <dialog ref="cloudWindow" class="cloud-dialog" @close="opened=false;updateSlots()" @cancel.prevent="!busy && cloudWindow.close()">
-    <Workspace v-if="opened" :existing="active?.meta?.cloud ? active.meta : null" :busy="busy" :import-error="importError" @apply="receive" @practice="enterPractice" @close="cloudWindow.close()"/>
+    <div v-if="!opened" class="cloud-opening" role="status">正在读取影像清单…</div>
+    <Workspace v-else :start-region="startRegion" :reference-catalog="referenceCatalog"
+      @region-change="importError = ''" :existing="active?.meta?.cloud ? active.meta : null" :busy="busy" :import-error="importError" @apply="receive" @close="cloudWindow.close()"/>
   </dialog>
 </template>

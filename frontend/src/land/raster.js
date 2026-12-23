@@ -20,7 +20,7 @@ export async function localSample() {
   }
 }
 
-export async function readTif(buffer, base, raw = false) {
+export async function readTif(buffer, base, raw = false, laiwu = false) {
   const tif = await fromArrayBuffer(buffer),
     im = await tif.getImage()
   const keys = im.getGeoKeys(),
@@ -35,7 +35,9 @@ export async function readTif(buffer, base, raw = false) {
     h = im.getHeight(),
     bands = im.getSamplesPerPixel()
   if (!(dx > 0 && dy < 0)) throw Error('仅支持北向上、横向为正的影像。')
-  if (w * h > 16000000 || w * h * bands > 40000000 || w > 10000 || h > 10000)
+  // 莱芜区两期本机成果为 10 米单波段编码。限制扩展仅适用于该规格，原始影像沿用原限制。
+  const regional = laiwu && !raw && bands === 1 && epsg === 32650 && dx === 10 && dy === -10
+  if (w * h > (regional ? 32000000 : 16000000) || w * h * bands > 40000000 || w > 10000 || h > 10000)
     throw Error('影像较大，请先裁剪研究区。')
   if (!raw && bands !== 1) throw Error('分类成果应为单波段，请检查数据入口。')
   const grid = { epsg, x, y, dx, dy, w, h, bands, area: Math.abs(dx * dy) / 10000 }
@@ -53,7 +55,8 @@ export async function readTif(buffer, base, raw = false) {
     }
   }
   if (!raw) {
-    const values = Float64Array.from(layers[0])
+    // 本机成果是 16 位无符号编码，单精度可无损表达，并能用 NaN 表示缺测。
+    const values = regional && layers[0] instanceof Uint16Array ? Float32Array.from(layers[0]) : Float64Array.from(layers[0])
     for (let k = 0; k < values.length; k++) {
       if (!valid[k]) values[k] = NaN
       else if (!Number.isSafeInteger(values[k])) {

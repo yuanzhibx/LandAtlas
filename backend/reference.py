@@ -22,13 +22,18 @@ from .schema import Model, Plan, grid, projection, require
 
 ROOT = Path(__file__).resolve().parents[1] / "lubei.local"
 router = APIRouter(prefix="/api/reference")
-LAYER = Literal["clcd", "true", "false"]
+LAYER = Literal["clcd", "true", "false", "rgb", "nir", "s2rgb", "s2nir"]
 SCENES = {2020: "Landsat 8 · 2020-04-22", 2025: "Landsat 9 · 2025-04-28"}
 
 
-def path_for(layer, year):
+def path_for(layer, year, region="gangcheng"):
+    if layer in ("s2rgb", "s2nir"):
+        require(region in ("gangcheng", "laiwu"), "该地区暂无本机多光谱影像。")
+        return ROOT / region / f"S2_{year}.tif"
     if layer == "clcd":
         return ROOT / "Shandong" / f"CLCD_v01_{year}_albert_shandong.tif"
+    if layer in ("rgb", "nir"):
+        return ROOT / "reference" / f"山东_{year}.tif"
     return ROOT / "reference" / f"无棣_{year}.tif"
 
 
@@ -53,24 +58,53 @@ def catalog():
         except rasterio.errors.RasterioError:
             pass
         warnings.append(f"{year} 年本机影像无法读取，已跳过。请检查练习文件和波段顺序。")
+    # 省域概览是单独的显示产品。核对年份、波段和投影，拒绝用单波段分类图充当影像。
+    overviews = {}
+    for year in range(2020, 2026):
+        path = path_for("rgb", year)
+        if not path.is_file():
+            continue
+        try:
+            with rasterio.open(path) as src:
+                tags = src.tags()
+                if (src.crs and src.descriptions == ("nir", "red", "green", "blue")
+                        and src.dtypes == ("uint8",) * 4 and src.nodata == 0
+                        and tags.get("year") == str(year) and tags.get("sensor") in ("L8", "L9")
+                        and tags.get("period") == "04-06" and tags.get("composite") == "median"):
+                    overviews[year] = {
+                        "name": f"Landsat {tags['sensor'][1]} · {year} 年 4–6 月",
+                        "bounds": transform_bounds(src.crs, 4326, *src.bounds),
+                    }
+                    continue
+        except rasterio.errors.RasterioError:
+            pass
+        warnings.append(f"{year} 年卫星概览不可用，请检查概览文件，或连接 GEE 获取影像。")
     clcd = [year for year in range(2000, 2026) if path_for("clcd", year).is_file()]
     try:
         regions = districts()
     except (OSError, ValueError, KeyError, TypeError):
-        regions = {"counties": [], "lubei": []}
+        regions = {"counties": []}
         warnings.append("县界文件不完整，地区选择暂不可用。可导入面状 GeoJSON。")
-    return dict(scenes=scenes, clcd=clcd, warnings=warnings, **regions)
+    gangcheng = [y for y in range(2020, 2026) if path_for("s2rgb", y).is_file()]
+    laiwu = [y for y in (2020, 2025) if path_for("s2rgb", y, "laiwu").is_file()]
+    return dict(scenes=scenes, overviews=overviews, clcd=clcd, warnings=warnings,
+                gangcheng=gangcheng, laiwu=laiwu, **regions)
 
 
 @lru_cache(maxsize=256)
-def render(layer, year, z, x, y):
+def render(layer, year, z, x, y, region="gangcheng"):
+    # 同一年的相邻县区可能共用瓦片坐标，缓存键必须包含行政区。
+    return render_file(path_for(layer, year, region), year, layer, z, x, y)
+
+
+def render_file(path, year, layer, z, x, y, classes=None):
     # 只读当前视野的瓦片，最近邻保留分类编码。真彩色依次为红、绿、蓝。
     edge = 20037508.342789244
     span = edge * 2 / 2**z
     west, north = x * span - edge, edge - y * span
     affine = from_bounds(west, north - span, west + span, north, 256, 256)
     with (
-        rasterio.open(path_for(layer, year)) as src,
+        rasterio.open(path) as src,
         WarpedVRT(
             src,
             crs="EPSG:3857",
@@ -79,7 +113,15 @@ def render(layer, year, z, x, y):
             height=256,
         ) as vrt,
     ):
-        if layer == "clcd":
+        if classes is not None:
+            # 本机成果按原始编码取色，区外和缺测保持透明，不能按字典位置重新编号。
+            values = vrt.read(1)
+            palette = np.zeros((65536, 3), dtype="uint8")
+            for c in classes:
+                palette[c["code"]] = list(bytes.fromhex(c["color"][1:]))
+            rgb = palette[values].transpose(2, 0, 1)
+            valid = values != 0
+        elif layer == "clcd":
             values = vrt.read(1)
             colors = [
                 "e4eff1",
@@ -99,6 +141,18 @@ def render(layer, year, z, x, y):
             require(values.max() <= 9, f"{year} 年 CLCD 编码超出 0 至 9，请检查文件。")
             rgb = palette[values].transpose(2, 0, 1)
             valid = values != 0
+        elif layer in ("s2rgb", "s2nir"):
+            # 固定跨年显示范围。真彩色用 B4/B3/B2，近红外假彩色用 B8/B4/B3。
+            natural = layer == "s2rgb"
+            bands = vrt.read([3, 2, 1] if natural else [4, 3, 2])
+            valid = (bands != src.nodata).all(axis=0)
+            high = np.array([2500, 2400, 2200] if natural else [4200, 2600, 2400],
+                            dtype="float32")[:, None, None]
+            rgb = (255 * np.clip((bands.astype("float32") - 350) / (high - 350), 0, 1) ** 0.85).astype("uint8")
+        elif layer in ("rgb", "nir"):
+            # 概览已经完成反射率拉伸，不能再按原始场景的量纲处理。
+            rgb = vrt.read([2, 3, 4] if layer == "rgb" else [1, 2, 3])
+            valid = (rgb != 0).all(axis=0)
         else:
             bands = vrt.read([2, 3, 4] if layer == "true" else [1, 2, 3])
             valid = (bands != src.nodata).all(axis=0)
@@ -121,10 +175,10 @@ def render(layer, year, z, x, y):
 
 
 @router.get("/{layer}/{year}/{z}/{x}/{y}")
-def tile(layer: LAYER, year: int, z: int, x: int, y: int):
+def tile(layer: LAYER, year: int, z: int, x: int, y: int, region: Literal["gangcheng", "laiwu"] = "gangcheng"):
     require(0 <= z <= 20 and 0 <= x < 2**z and 0 <= y < 2**z, "底图瓦片越界。")
-    require(path_for(layer, year).is_file(), "该年没有本机参考底图。")
-    return Response(render(layer, year, z, x, y), media_type="image/png")
+    require(path_for(layer, year, region).is_file(), "该年没有本机参考底图。")
+    return Response(render(layer, year, z, x, y, region), media_type="image/png")
 
 
 @lru_cache(maxsize=1)
@@ -141,17 +195,8 @@ def counties():
 
 
 def districts():
-    path = ROOT / "鲁北滨海平原_16县区_CTAmap2025.geojson"
     known = counties()
-    lubei = []
-    if path.is_file():
-        keys = [
-            f["properties"]["code"]
-            for f in json.loads(path.read_text(encoding="utf-8"))["features"]
-        ]
-        if len(set(keys)) == 16 and set(keys) <= known.keys():
-            lubei = keys
-    return {"counties": [known[k]["properties"] for k in sorted(known)], "lubei": lubei}
+    return {"counties": [known[k]["properties"] for k in sorted(known)]}
 
 
 class Selection(Model):
@@ -254,7 +299,12 @@ def compare_clcd(year: int, target: ComparisonGrid):
     from pyproj import Transformer
     from rasterio.windows import Window
 
-    require(target.w * target.h <= 16_000_000, "对照范围过大，请先裁剪到 1600 万像元以内。")
+    if target.w * target.h > 16_000_000:
+        # 仅允许本机莱芜区的固定网格扩大对照范围，按行重投影，保留目标像元中心。
+        from . import gangcheng
+        expected = gangcheng.check_plan(gangcheng.plan("laiwu"), "laiwu")
+        require(all(expected[k] == v for k, v in target.model_dump().items()),
+                "对照范围过大，请先裁剪到 1600 万像元以内。")
     projection(target.epsg)
     path = path_for("clcd", year)
     require(path.is_file() and 2000 <= year <= 2025, f"本机缺少 {year} 年山东 CLCD，请选择有参考数据的年份。")

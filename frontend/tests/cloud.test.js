@@ -14,7 +14,7 @@ import { pack, unpack } from '../src/land/archive.js'
 import { classifyGrid, analyze } from '../src/land/analysis.js'
 import { fromArrayBuffer } from 'geotiff'
 const g = { w: 3, h: 2, x: 500000, y: 4000000, epsg: 32650, dx: 30, dy: -30 }
-const plan = initial()
+const plan = { ...initial(), area: { type: "Polygon", coordinates: [[[117,38],[118,38],[118,37],[117,38]]] } }
 const cells = [
   [1, 1, 0, 2, 2, 1],
   [2, 1, 1, 2, 0, 2],
@@ -83,4 +83,27 @@ test('导入边界时不转发 GeoJSON 的其他属性', () => {
     cleanGeometry({ type: 'Feature', geometry: area, properties: { remark: '本机备注' } }),
     area
   )
+})
+
+test('钢城区本机成果保留离线来源和分类记录', async () => {
+  const localRuns = structuredClone(runs)
+  for (const chain of Object.values(localRuns)) chain.export.project = 'local:gangcheng'
+  const files = cells.map(a => geoTiff(g, i => a[i], 0))
+  const bundle = await handoff(plan, localRuns, '钢城区', async k => files[Number(k.includes('2025'))])
+  const { meta } = await unpack(pack(bundle))
+  assert.equal(meta.cloud.local, true)
+  assert.match(meta.source, /Sentinel-2.*本机监督分类/)
+  assert.deepEqual(meta.cloud.records.map(r => r.year), [2020, 2025])
+})
+
+test('莱芜区两期本机成果保留地区来源，混入钢城区时拒绝交接', async () => {
+  const localRuns = structuredClone(runs)
+  for (const chain of Object.values(localRuns)) chain.export.project = 'local:laiwu'
+  const files = cells.map((a) => geoTiff(g, (i) => a[i], 0))
+  const get = k => files[Number(k.includes('2025'))]
+  const bundle = await handoff(plan, localRuns, '莱芜区', get)
+  assert.match(bundle.meta.source, /莱芜区.*本机/)
+  assert.equal(bundle.meta.cloud.local, true)
+  localRuns[2025].export.project = 'local:gangcheng'
+  await assert.rejects(() => handoff(plan, localRuns, '莱芜区', get), /不同项目/)
 })

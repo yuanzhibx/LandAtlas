@@ -10,6 +10,12 @@
   background: var(--paper);
   overflow: hidden;
 }
+.cloud-opening {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: var(--muted);
+}
 .cloud-dialog::backdrop {
   background: #112f42bb;
 }
@@ -31,6 +37,11 @@
 .cloud-shell > header small,
 .cloud-shell > header button {
   color: var(--mint);
+}
+.cloud-shell > header .sample-switch {
+  color: var(--mint);
+  padding: 6px 8px;
+  text-underline-offset: 3px;
 }
 .cloud-shell > header button:hover {
   color: var(--ink);
@@ -432,78 +443,167 @@
   pointer-events: none;
   z-index: 2;
 }
+/* 地区、时段、光谱特征依次排列。默认把空间留给卫星影像。 */
+.cloud-shell .connection {
+  gap: 6px;
+  padding: 5px 7px;
+}
+.connection > i, .scene-status > i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.connection-panel, .boundary-tools, .county-select {
+  padding: 12px;
+  background: var(--paper);
+  border-radius: 8px;
+}
+.connection-panel .cloud-actions, .boundary-tools .pair {
+  margin-top: 9px;
+}
 .district-picker {
   display: grid;
-  gap: 9px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
+  gap: 8px;
+  grid-template-columns: .85fr 1fr 1.2fr;
 }
-.district-picker .quick-areas button,
-.map-processing button:not(.primary) {
-  border: 1px solid #b0cdd2;
-}
-.district-picker .quick-areas button {
-  flex: 1 0 auto;
-  padding: 8px 5px;
-  font-size: 13px;
-}
-.district-picker .pair {
-  margin-top: 9px;
+.district-picker select {
+  padding-inline: 6px;
+  text-overflow: ellipsis;
 }
 .county-list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0,1fr));
-  gap: 7px;
+  gap: 8px;
   padding: 10px 0;
 }
-.county-list input {
-  accent-color: var(--sea);
-}
-.district-picker .chosen-names {
+.county-select p {
   max-height: 80px;
   overflow: auto;
   padding-bottom: 6px;
 }
-.map-processing button {
-  padding: 9px 11px;
-  flex: 1 0 auto;
+.region-options {
+  position: relative;
+  font-size: 13px;
 }
-.cover-key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: 12px;
-  padding-bottom: 8px;
+.region-options .boundary-toggle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 3px 0;
+  font-weight: 500;
 }
-.cover-key i {
-  display: inline-block;
-  height: 10px;
-  width: 10px;
-  margin-right: 4px;
-  border-radius: 2px;
+.grid-options > summary {
+  width: fit-content;
+  margin-left: auto;
+  padding: 3px 0;
+  font: 13px/1.55 var(--numbers);
+  color: var(--muted);
+}
+.grid-options .pair {
+  margin-top: 10px;
+}
+.cloud-shell .indices {
+  display: grid;
+  gap: 0;
+}
+.cloud-shell .index-row {
+  display: grid;
+  grid-template-columns: 16px minmax(7em, 1fr) minmax(184px, 1.4fr);
+  gap: 9px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+.cloud-shell .index-row + .index-row {
+  border-top: 1px solid var(--line);
+}
+.cloud-shell input[type='checkbox'] {
+  accent-color: var(--sea);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+.index-row math {
+  justify-self: start;
+  font-family: 'STIX Two Math', 'Cambria Math', 'Times New Roman', math;
+  font-size: 17px;
+  color: var(--ink);
+}
+.index-row mtext {
+  font-family: 'Times New Roman', serif;
+}
+.index-row:has(input:checked) .index-title {
+  color: var(--sea);
+  font-weight: 600;
+}
+.index-note {
+  line-height: 1.65;
+}
+.period-row .next-samples {
+  margin-left: auto;
+  background: var(--sea);
+  font: 600 14px/1.5 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  padding: 9px 13px;
+}
+@media (max-width: 850px) {
+  .period-row .next-samples {
+    flex: 1 0 100%;
+  }
+
 }
 .period-row .fill-years {
   font: 600 13px var(--numbers);
 }
-.cloud-shell .map-head,
-.cloud-shell .district-picker .split {
+.cloud-shell .map-head {
   margin-bottom: 0;
 }
-.practice-link, .map-delay {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
+.map-delay {
   padding: 7px 10px;
   margin-top: 6px;
   border-radius: 8px;
-  background: #edf6f4;
-  color: #204e49;
+  background: var(--tint);
+  color: var(--ink);
   font-size: 13px;
 }
-.practice-link button, .map-delay button {
-  padding: 5px 8px;
-  color: #07685f;
-  background: white;
-  border: 1px solid #9fc8c2;
+.cloud-shell .map-caption button {
+  padding: 0 4px;
+}
+.cloud-shell .map-head strong {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 380px) {
+  .cloud-shell .index-row {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+  .index-row math {
+    grid-column: 2;
+  }
+  .district-picker {
+    gap: 4px;
+  }
+}
+.scene-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+}
+.source-info {
+  position: absolute;
+  top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.classroom .period-row button:not(.next-samples) { padding-inline: 12px; }
+.cloud-shell .map-caption { flex-wrap: wrap; }
+.classroom .region-options .grid-options summary { min-height: 25px; }
+.classroom select:disabled {
+  opacity: 1;
+  color: var(--ink);
+  -webkit-text-fill-color: var(--ink);
+  background: var(--paper);
+}
+@media (max-width: 390px) {
+  .source-info { display: block; position: static; }
+  .classroom .grid-options > summary { margin-left: 0; }
 }

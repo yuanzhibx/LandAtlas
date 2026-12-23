@@ -23,6 +23,9 @@ import 'ol/ol.css'
 const props = defineProps({
   area: Object,
   run: [String, Boolean],
+  localYear: Number,
+  localRegion: String,
+  localResult: String,
   layer: String,
   wms: String,
   reference: Object,
@@ -79,8 +82,8 @@ function backdrop() {
   baseError.value = false
   const url = props.reference?.url
   if (!url) return base.setSource(null)
-  const source = new XYZ({ url, wrapX: false, minZoom: 6, maxZoom: 13, transition: 0,
-    interpolate: props.reference.photo })
+  const source = new XYZ({ url, wrapX: false, minZoom: 5, maxZoom: props.reference.maxZoom, transition: 0,
+    interpolate: true })
   source.on('tileloaderror', () => {
     if (source === base.getSource()) baseError.value = true
   })
@@ -138,7 +141,7 @@ function layer() {
   show('idle')
   outline.changed()
   const extent = border.getExtent()
-  if ((!props.run && !props.wms) || isEmpty(extent)) return
+  if ((!props.run && !props.wms && !props.localYear) || isEmpty(extent)) return
   show('loading')
   raster.setExtent(extent)
   const source = props.wms
@@ -150,9 +153,14 @@ function layer() {
       wrapX: false,
     })
     : new XYZ({
-      url: '/api/tiles/' + props.run + '/' + props.layer + '/{z}/{x}/{y}',
+      url: props.localResult
+        ? '/api/' + props.localRegion + '/tiles/' + props.localResult + '/{z}/{x}/{y}'
+        : props.localYear
+        ? '/api/reference/' + (props.layer === 'false' ? 's2nir' : 's2rgb') + '/' + props.localYear + '/{z}/{x}/{y}?region=' + props.localRegion
+        : '/api/tiles/' + props.run + '/' + props.layer + '/{z}/{x}/{y}',
       transition: 0,
-      maxZoom: 20,
+      maxZoom: props.localYear ? 15 : 20,
+      interpolate: !props.localYear,
       wrapX: false,
     })
   let pending = 0, failed = false
@@ -219,8 +227,8 @@ function sampleAt(pixel) {
   })
 }
 watch(() => props.area, () => { region(); layer() })
-watch(() => [props.run, props.layer, props.wms, props.retry], layer)
-watch(() => props.reference?.url, backdrop)
+watch(() => [props.run, props.layer, props.wms, props.retry, props.localRegion, props.localYear, props.localResult], layer)
+watch(() => [props.reference?.url, props.retry], backdrop)
 watch(() => [props.samples, props.classes, props.year, props.selected], redraw, { deep: true })
 watch(() => [props.tool, props.year], () => { vertices.value = [] })
 watch(vertices, stroke, { deep: true })
@@ -228,7 +236,7 @@ onMounted(() => {
   tip = new Overlay({ element: tooltip.value, offset: [10, 10], stopEvent: false })
   map = new Map({
     target: host.value,
-    view: new View({ center: fromLonLat([117.78, 38]), zoom: 13, minZoom: 2, maxZoom: 20 }),
+    view: new View({ center: fromLonLat([118.75, 36.4]), zoom: 6, minZoom: 2, maxZoom: 20 }),
     controls: controls({ attribution: false, rotate: false }).extend([new ScaleLine()]),
     interactions: interactions({ doubleClickZoom: false, altShiftDragRotate: false, pinchRotate: false }),
     maxTilesLoading: 4,
@@ -253,6 +261,10 @@ onMounted(() => {
       return
     }
     if (props.tool === 'pan') return
+    if (props.localYear && !border.getFeatures()[0]?.getGeometry().intersectsCoordinate(event.coordinate)) {
+      emit('error', '这个位置在所选区县界外，请在有影像的区域内标注。')
+      return
+    }
     const xy = toLonLat(event.coordinate).map((value) => +value.toFixed(7))
     if (props.tool === 'point') emit('draw', { type: 'Point', coordinates: xy })
     else vertices.value.push(xy)
@@ -265,7 +277,7 @@ onUnmounted(() => { clearTimeout(delay); stopListening?.(); map?.dispose() })
     <div ref="host" class="gee-map" tabindex="0" :class="{ drawing: tool !== 'pan' }" aria-label="研究区与样本地图"></div>
     <div ref="tooltip" class="scene-tooltip" v-show="hover">{{ hover }}</div>
     <div v-if="reference && display !== 'ready'" class="map-source">
-      {{ baseError ? '本机底图读取失败' : reference.label }}
+      {{ baseError ? '卫星概览读取失败' : reference.label }}
     </div>
     <button class="fit" @click="fit">回到研究区</button>
     <div v-if="vertices.length" class="sketch">

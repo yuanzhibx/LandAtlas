@@ -124,7 +124,7 @@ def projection(epsg):
     return Transformer.from_crs(4326, crs, always_xy=True).transform
 
 
-def grid(plan):
+def grid(plan, *, local_laiwu=False):
     seen = set()
     for p in plan.periods:
         require(p.year not in seen, f"{p.year} 年重复，请为每期选择不同的年份。")
@@ -167,12 +167,14 @@ def grid(plan):
     w = math.ceil((X - left) / s)
     h = math.ceil((top - y) / s)
     count = w * h
+    # 仅在核对莱芜区固定县界后的本机分块任务中允许更大的外接矩形，在线任务仍沿用原限制。
+    limit = 32_000_000 if local_laiwu else 16_000_000
     require(
         0 < w <= 10000
         and 0 < h <= 10000
-        and count <= 16000000
+        and count <= limit
         and count * len(plan.periods) <= 90000000,
-        f"网格 {w} × {h} 超出范围。每边至多 10000，单期 1600 万、多期共 9000 万像元。请缩小区域或手动调大像元尺寸。",
+        f"网格 {w} × {h} 超出范围。每边至多 10000，单期 {limit // 10000} 万、多期共 9000 万像元。请缩小区域或手动调大像元尺寸。",
     )
     return dict(
         epsg=plan.epsg,
@@ -188,7 +190,7 @@ def grid(plan):
     )
 
 
-def check_labels(plan, year, g, stage, spent=()):
+def check_labels(plan, year, g, stage, spent=(), *, collect=None):
     """使用同一目标网格检查点和面。不同年份允许复核后复用同用途地块。"""
     area = geometry(plan.area)
     project = projection(g["epsg"])
@@ -259,6 +261,8 @@ def check_labels(plan, year, g, stage, spent=()):
         sub[cells] = 1
         if stage == "test" or s.role != "test":
             selected.append(s)
+            if collect is not None:
+                collect(s, i, j, cells)
     if importing:
         return selected
     for k, title in [("train", "训练"), ("valid", "验证"), ("test", "独立测试")]:

@@ -23,8 +23,9 @@ from google.cloud import storage
 from google.oauth2.credentials import Credentials
 from pydantic import Field
 
+from . import gangcheng
 from .engine import BANDS, tiles
-from .reference import router as reference_router
+from .reference import render_file, router as reference_router
 from .transport import EarthTransport
 from .geoserver import GeoServer
 from .jobs import Jobs, Task, message, selected
@@ -260,6 +261,67 @@ def check_import(plan: Plan):
     return plan
 
 
+def register_classroom(region):
+    # 路由只注册已配置的行政区。请求不能指定其他文件夹或伪造本机任务所属区域。
+    prefix = "/api/" + region
+    project = "local:" + region
+
+    @app.get(prefix)
+    def classroom():
+        data = gangcheng.catalog(region)
+        if region == "laiwu":
+            data["hasAssisted"] = (gangcheng.directory(region) / "辅助标注.json").is_file()
+        return data
+
+    @app.post(prefix + "/estimate")
+    def classroom_estimate(plan: Plan):
+        return gangcheng.check_plan(plan, region)
+
+    @app.post(prefix + "/check-import")
+    def classroom_import(plan: Plan):
+        g = gangcheng.check_plan(plan, region)
+        if plan.samples:
+            check_labels(plan, None, g, "import")
+        return plan
+
+    @app.post(prefix + "/preflight")
+    def classroom_preflight(plan: Plan):
+        return gangcheng.preflight(plan, region)
+
+    @app.post(prefix + "/jobs")
+    def classroom_submit(t: Task):
+        return {"id": jobs.submit(t, project)}
+
+    @app.get(prefix + "/tiles/{key}/{z}/{x}/{y}")
+    def classroom_result(key: str, z: int, x: int, y: int):
+        require(0 <= z <= 20 and 0 <= x < 2**z and 0 <= y < 2**z, "分类瓦片越界。")
+        job = jobs.get(key)
+        path = jobs.root / (key + ".tif")
+        require(job["project"] == project and job["stage"] == "export"
+                and job["state"] == "成功" and path.is_file(), "请先生成本年的本机分类图。")
+        data = render_file(path, job["year"], "result", z, x, y, job["plan"]["classes"])
+        return Response(data, media_type="image/png")
+
+
+for district in gangcheng.DISTRICTS:
+    register_classroom(district)
+
+
+@app.get("/api/laiwu/assisted")
+def laiwu_assisted():
+    # 只允许读取本机固定位置的课前草稿。普通入口不载入样本，缺失或损坏时也不替换原稿。
+    path = gangcheng.directory("laiwu") / "辅助标注.json"
+    try:
+        doc = json.loads(path.read_bytes())
+        if not isinstance(doc, dict) or doc.get("codes") != ["370116"]:
+            raise ValueError
+        plan = Plan.model_validate(doc.get("plan"))
+    except (OSError, ValueError):
+        raise Issue("莱芜区辅助标注缺失或格式不正确，请检查本机辅助标注文件。原稿已保留。") from None
+    gangcheng.preflight(plan, "laiwu")
+    return plan
+
+
 @app.post("/api/jobs")
 def submit(t: Task):
     with auth:
@@ -276,13 +338,14 @@ def read(key: str):
 def retry(key: str):
     with auth:
         job = jobs.get(key)
+        project = job["project"] if job["project"] in gangcheng.PROJECTS else connected()
         require(
-            job["state"] in ("失败", "已取消") and job["project"] == connected(),
+            job["state"] in ("失败", "已取消") and job["project"] == project,
             "只可重试当前项目失败或取消的任务。",
         )
         return {
             "id": jobs.submit(
-                Task(**{k: job[k] for k in Task.model_fields}), connected(), key
+                Task(**{k: job[k] for k in Task.model_fields}), project, key
             )
         }
 

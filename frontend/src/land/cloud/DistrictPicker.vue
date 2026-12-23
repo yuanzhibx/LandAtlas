@@ -1,90 +1,76 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { districtName } from './reference.js'
+import { districtName, selectedRegion } from './reference.js'
 
 const props = defineProps({ catalog: Object, selected: Array })
 const emit = defineEmits(['choose'])
-const city = ref('滨州市')
-const selected = ref([]),
-  panel = ref()
 const districts = computed(() => props.catalog.counties)
+const province = computed(() => districts.value[0].province)
 const cities = computed(() => [...new Set(districts.value.map((v) => v.city))])
+const region = computed(() => selectedRegion(districts.value, props.selected))
+const city = computed(() => region.value?.city || '')
+const cityValue = computed(() => region.value?.county === 'combination' && !city.value ? 'cross' : city.value)
 const options = computed(() => districts.value.filter((v) => v.city === city.value))
-const names = computed(() => districts.value.filter((v) => selected.value.includes(v.code)))
+const multiple = ref(false), selection = ref([]), filterCity = ref('')
+const choices = computed(() => districts.value.filter((v) => v.city === filterCity.value))
+const names = computed(() => districts.value.filter((v) => selection.value.includes(v.code)).map(v => v.name))
+
 function choose(codes) {
-  if (!codes.length) return
-  panel.value.open = false
+  multiple.value = false
   emit('choose', { codes: [...codes], name: districtName(props.catalog, codes) })
 }
-function toggleCity() {
-  const existing = new Set(selected.value)
-  for (const c of options.value) existing.add(c.code)
-  selected.value = [...existing]
+function selectCity(el) {
+  // 等待新边界校验成功才替换当前显示，取消操作时保持原值。
+  const next = el.value
+  el.value = region.value ? cityValue.value : 'custom'
+  choose(districts.value.filter(c => !next || c.city === next).map(c => c.code))
 }
-function expand() {
-  selected.value = [...(props.selected || [])]
-  const first = names.value[0]
-  if (first) city.value = first.city
+function selectCounty(el) {
+  const next = el.value
+  el.value = region.value?.county || ''
+  if (next === 'multi') {
+    filterCity.value = city.value || cities.value[0]
+    selection.value = region.value?.county ? [...props.selected] : []
+    multiple.value = true
+    return
+  }
+  choose(next ? [next] : options.value.map(c => c.code))
 }
 </script>
 
 <template>
   <div class="district-picker">
-    <div class="split">
-      <strong>选择研究区</strong>
-      <small>山东省 · {{ cities.length }} 市 · {{ districts.length }} 县区</small>
+    <label>省<select aria-label="省" :value="region ? province : ''"
+      @change="($event.target.value = '', choose(districts.map(c => c.code)))">
+      <option v-if="!region" disabled value="">请选择</option>
+      <option>{{ province }}</option>
+    </select></label>
+    <label>市<select aria-label="市" :value="region ? cityValue : 'custom'" @change="selectCity($event.target)">
+      <option v-if="!region" disabled value="custom">请选择</option>
+      <option v-if="cityValue === 'cross'" disabled value="cross">跨市</option>
+      <option value="">全部</option>
+      <option v-for="c in cities" :key="c">{{ c }}</option>
+    </select></label>
+    <label>区 / 县<select aria-label="区县" :value="region?.county || ''" @change="selectCounty($event.target)">
+      <option value="" :disabled="!city">{{ city || region ? '全部' : '请选择' }}</option>
+      <option v-if="region?.county === 'combination'" value="combination" disabled>已选 {{ selected.length }} 区县</option>
+      <option v-for="c in options" :key="c.code" :value="c.code">{{ c.name }}</option>
+      <option value="multi">多选区县…</option>
+    </select></label>
+  </div>
+  <div v-if="multiple" class="county-select">
+    <select aria-label="多选所在市" v-model="filterCity">
+      <option v-for="c in cities" :key="c">{{ c }}</option>
+    </select>
+    <div class="county-list">
+      <label v-for="c in choices" :key="c.code" class="check">
+        <input type="checkbox" :value="c.code" v-model="selection" />{{ c.name }}
+      </label>
     </div>
-    <div class="cloud-actions quick-areas">
-      <button
-        :aria-pressed="props.selected?.length === 1 && props.selected[0] === '371623'"
-        @click="choose(['371623'])"
-      >
-        无棣县
-      </button>
-      <button
-        v-if="catalog.lubei.length"
-        :aria-pressed="
-          props.selected?.length === 16 && catalog.lubei.every((c) => props.selected.includes(c))
-        "
-        @click="choose(catalog.lubei)"
-      >
-        鲁北滨海平原 · 16 县区
-      </button>
-      <button
-        :aria-pressed="props.selected?.length === districts.length"
-        @click="choose(districts.map((c) => c.code))"
-      >
-        山东全省
-      </button>
+    <p v-if="names.length">{{ names.join('、') }}</p>
+    <div class="cloud-actions">
+      <button class="primary" :disabled="!selection.length" @click="choose(selection)">应用所选区县</button>
+      <button @click="multiple = false">取消</button>
     </div>
-    <details ref="panel" @toggle="(e) => e.target.open && expand()">
-      <summary>自选市县 · 支持跨市多选</summary>
-      <div class="pair">
-        <label
-          >省份<select aria-label="省份">
-            <option>山东省</option>
-          </select></label
-        >
-        <label
-          >地级市<select aria-label="地级市" v-model="city">
-            <option v-for="c in cities" :key="c">{{ c }}</option>
-          </select></label
-        >
-      </div>
-      <div class="cloud-actions">
-        <button @click="choose(options.map((c) => c.code))">直接选全市</button>
-        <button @click="toggleCity">加入全市</button>
-        <button @click="selected = []">清空勾选</button>
-      </div>
-      <div class="county-list">
-        <label v-for="c in options" :key="c.code" class="check">
-          <input type="checkbox" :value="c.code" v-model="selected" />{{ c.name }}
-        </label>
-      </div>
-      <p v-if="names.length" class="chosen-names">{{ names.map((c) => c.name).join('、') }}</p>
-      <button class="primary" :disabled="!selected.length" @click="choose(selected)">
-        应用已选 {{ selected.length }} 个县区
-      </button>
-    </details>
   </div>
 </template>

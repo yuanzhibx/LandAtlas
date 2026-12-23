@@ -356,7 +356,7 @@ function provenance() {
         }
       : undefined,
     精度: q.reports,
-    云端分类: q.meta?.cloud,
+    [q.meta?.cloud?.local ? '本机影像分类' : '云端分类']: q.meta?.cloud,
     文件:
       q.files?.map(({ year, file }) => ({ year, name: file.name, size: file.size })) ||
       q.years.map((year) => ({ year, name: (q.clcd ? 'CLCD' : '分类') + '_' + year + '.tif' })),

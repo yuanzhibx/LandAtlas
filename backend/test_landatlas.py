@@ -11,7 +11,7 @@ import rasterio
 from ee.apitestcase import ApiTestCase
 from fastapi.testclient import TestClient
 from . import engine
-from .schema import Plan, Sample, grid, check_labels, Issue
+from .schema import Plan, Sample, grid, check_labels, Issue, projection
 from .jobs import Task, Jobs, message
 
 sandbox = tempfile.TemporaryDirectory()
@@ -541,10 +541,210 @@ def test_corrupt_scene_does_not_disable_district_picker(tmp_path, monkeypatch):
     from . import reference
 
     monkeypatch.setattr(reference, "ROOT", tmp_path)
-    monkeypatch.setattr(reference, "districts", lambda: {"counties": ["示例县"], "lubei": []})
+    monkeypatch.setattr(reference, "districts", lambda: {"counties": ["示例县"]})
     path = reference.path_for("true", 2020)
     path.parent.mkdir()
     path.write_bytes(b"broken")
     info = reference.catalog()
     assert info["counties"] == ["示例县"]
     assert not info["scenes"] and "2020" in info["warnings"][0]
+
+
+# XYZ 返回纯 PNG，地理位置由瓦片行列号提供。
+@pytest.mark.filterwarnings("ignore:Dataset has no geotransform:rasterio.errors.NotGeoreferencedWarning")
+def test_overview_is_satellite_not_a_land_cover_map(tmp_path, monkeypatch):
+    from rasterio.io import MemoryFile
+    from rasterio.transform import from_bounds
+    from . import reference
+
+    monkeypatch.setattr(reference, "ROOT", tmp_path)
+    path = reference.path_for("rgb", 2020)
+    path.parent.mkdir()
+    edge = 20037508.342789244
+    # 选取覆盖整幅测试瓦片的固定反射率，逐通道核对真彩色、近红外及透明度。
+    with rasterio.open(
+        path, "w", driver="GTiff", count=4, width=256, height=256,
+        transform=from_bounds(-edge, -edge, edge, edge, 256, 256),
+        crs="EPSG:3857", dtype="uint8", nodata=0,
+    ) as dst:
+        for i, band in enumerate(("nir", "red", "green", "blue"), 1):
+            dst.write(np.full((256, 256), 10 * i, dtype="uint8"), i)
+            dst.set_band_description(i, band)
+        dst.update_tags(year=2020, sensor="L8", period="04-06", composite="median")
+    assert reference.catalog()["overviews"][2020]["name"].startswith("Landsat 8")
+    reference.render.cache_clear()
+    try:
+        for kind, rgb in [("rgb", [20, 30, 40]), ("nir", [10, 20, 30])]:
+            with MemoryFile(reference.tile(kind, 2020, 0, 0, 0).body) as mem, mem.open() as image:
+                assert image.read()[:, 100, 100].tolist() == rgb + [255]
+    finally:
+        reference.render.cache_clear()
+    with rasterio.open(path, "r+") as dst:
+        dst.update_tags(year=2019)
+    assert not reference.catalog()["overviews"]
+    with rasterio.open(
+        path, "w", driver="GTiff", count=1, width=256, height=256,
+        transform=from_bounds(-edge, -edge, edge, edge, 256, 256),
+        crs="EPSG:3857", dtype="uint8", nodata=0,
+    ) as dst:
+        dst.write(np.ones((256, 256), dtype="uint8"), 1)
+    info = reference.catalog()
+    assert not info["overviews"] and "2020" in info["warnings"][0]
+
+
+def test_classroom_index_mask():
+    from .gangcheng import features, NODATA
+    raw = np.array([[300, 200, 100, 400, 500, 600], [0] * 6, [NODATA] * 6], dtype=np.int16).T
+    values, valid = features(raw, ["NDVI", "NDWI", "NDBI"])
+    assert valid.tolist() == [True, False, False]
+    np.testing.assert_allclose(values[0], [.03, .02, .01, .04, .05, .06, .6, -1 / 3, 1 / 9], atol=1e-6)
+
+
+@pytest.fixture
+def classroom_data(tmp_path, monkeypatch, plan):
+    from . import gangcheng as gc
+    monkeypatch.setattr(gc, "ROOT", tmp_path)
+    monkeypatch.setattr(gc.reference, "counties", lambda: {"370117": {"geometry": plan.area}})
+    work = gc.plan()
+    work.samples = plan.samples
+    g = grid(work)
+    for year in (2020, 2025):
+        p = gc.period(year)
+        # 为不同类别设置可重复的光谱，检查分类器能复原标签和类别原码。
+        with rasterio.open(tmp_path / f"S2_{year}.tif", "w", driver="GTiff", crs="EPSG:32650",
+                           transform=rasterio.transform.from_origin(g["x"], g["y"], 10, 10),
+                           count=6, dtype="int16", width=g["w"], height=g["h"], nodata=gc.NODATA) as ds:
+            a = np.full((6, g["h"], g["w"]), 1000, dtype=np.int16)
+            for s in work.samples:
+                r, c = ds.index(*projection(32650)(*s.geometry["coordinates"]))
+                a[3, r, c] = 3500 if s.code == 1 else 200
+            ds.descriptions = tuple(engine.BANDS)
+            ds.write(a)
+            ds.update_tags(year=year, district="370117", start=str(p.start), end=str(p.end), sensor="S2",
+                           dataset=engine.SENSORS["S2"], composite="median", scale_factor=0.0001,
+                           cloud=80, valid=100, inside=100, items=json.dumps([dict(date=str(p.start),
+                           id=engine.SENSORS["S2"] + "/test")]))
+    return work
+
+
+def test_classroom_damage_and_extent(classroom_data, tmp_path):
+    from . import gangcheng as gc
+    assert list(gc.catalog()["scenes"]) == [2020, 2025]
+    work = classroom_data
+    work.scale = 30
+    with pytest.raises(Issue, match="10 米"):
+        gc.check_plan(work)
+    work.scale = 10
+    work.periods[0].sensor = "L8"
+    with pytest.raises(Issue, match="Sentinel-2"):
+        gc.check_plan(work)
+    (tmp_path / "S2_2020.tif").write_bytes(b"bad")
+    with pytest.raises(Issue, match="2020 年"):
+        gc.catalog()
+
+
+@pytest.mark.parametrize("algorithm", ["CART", "RF", "SVM"])
+def test_classroom_no_cloud(classroom_data, tmp_path, monkeypatch, algorithm):
+    from . import gangcheng as gc
+    monkeypatch.setattr(engine, "scenes", lambda *_: pytest.fail("本机任务不应联网"))
+    work = classroom_data
+    work.periods[0].algorithm = algorithm
+    work.periods[0].cost = 100
+    runner = Jobs(tmp_path / "jobs")
+    key = ""
+    for stage in ["preview", "validate", "test", "export"]:
+        t = Task(plan=work, year=2020, stage=stage, parent=key, confirmed=True)
+        key = runner.submit(t, gc.PROJECT)
+        runner.pool.submit(lambda: None).result(timeout=60)
+        job = runner.get(key)
+        assert job["state"] == "成功", job["detail"]
+    report = job["result"]
+    assert report["validate"]["labels"] == {"train": 2, "valid": 2}
+    assert report["test"]["training"] == [1, 1]
+    assert report["test"]["matrix"] == [[1, 0], [0, 1]]
+    with rasterio.open(runner.root / (key + ".tif")) as ds:
+        values = ds.read(1)
+        assert set(np.unique(values)) == {0, 1, 2}
+        assert np.count_nonzero(values) == report["validPixels"]
+    runner.pool.shutdown()
+
+
+def test_classroom_preview_while_classifying(classroom_data, tmp_path):
+    from . import gangcheng as gc
+    runner = Jobs(tmp_path / "queue")
+    release = Event()
+    # 暂时占住分类线程，验证新窗口的本机预览不依赖排队任务完成。
+    busy = runner.pool.submit(release.wait, 10)
+    try:
+        t = Task(plan=classroom_data, year=2020, stage="preview", confirmed=True)
+        key = runner.submit(t, gc.PROJECT)
+        assert runner.get(key)["state"] == "成功"
+        assert not busy.done()
+    finally:
+        release.set()
+        runner.pool.shutdown()
+
+
+def test_laiwu_draft_and_preflight(classroom_data, tmp_path, monkeypatch):
+    from . import gangcheng as gc
+    from . import reference
+    import shutil
+
+    monkeypatch.setattr(reference, "ROOT", tmp_path)
+    monkeypatch.setattr(reference, "counties", lambda: {"370116": {"geometry": classroom_data.area}})
+    path = tmp_path / "laiwu"
+    path.mkdir()
+    for y in (2020, 2025):
+        f = path / f"S2_{y}.tif"
+        shutil.copyfile(tmp_path / f.name, f)
+        with rasterio.open(f, "r+") as ds:
+            ds.update_tags(district="370116")
+    work = gc.plan("laiwu")
+    assert [p.year for p in work.periods] == [2020, 2025]
+    assert not work.samples and len(work.classes) == 4
+    work.classes = classroom_data.classes
+    work.samples = [s.model_copy(update={"year": y}) for y in (2020, 2025) for s in classroom_data.samples]
+    client = TestClient(app.app, base_url="http://127.0.0.1:8765", headers={"X-LandAtlas": "3"})
+    assert client.get("/api/laiwu").json()["project"] == "local:laiwu"
+    doc = work.model_dump(mode="json")
+    assert client.post("/api/laiwu/check-import", json=doc).json() == doc
+    # 缺失、损坏或其他区县的文件不能替代个人样本。辅助稿不改变普通入口默认计划。
+    seed = path / "辅助标注.json"
+    assert not client.get("/api/laiwu").json()["hasAssisted"]
+    assert client.get("/api/laiwu/assisted").status_code == 400
+    for invalid in ("{", "null", json.dumps({"codes": ["370117"], "plan": doc})):
+        seed.write_text(invalid)
+        assert "原稿已保留" in client.get("/api/laiwu/assisted").json()["detail"]
+    seed.write_text(json.dumps({"codes": ["370116"], "plan": doc}))
+    catalog = client.get("/api/laiwu").json()
+    assert catalog["hasAssisted"] and not catalog["plan"]["samples"]
+    assert client.get("/api/laiwu/assisted").json() == doc
+    before = set(app.jobs.root.glob("*.json"))
+    assert client.post("/api/laiwu/preflight", json=doc).json() == {"2020": 6, "2025": 6}
+    assert before == set(app.jobs.root.glob("*.json"))
+    doc["samples"].pop()
+    reason = client.post("/api/laiwu/preflight", json=doc).json()["detail"]
+    assert "2025" in reason and "独立测试" in reason
+    doc["samples"][0]["reviewed"] = False
+    assert "尚未复核" in client.post("/api/laiwu/preflight", json=doc).json()["detail"]
+    with rasterio.open(path / "S2_2025.tif", "r+") as ds:
+        ds.update_tags(district="370117")
+    assert client.get("/api/laiwu").status_code == 400
+
+
+def test_laiwu_large_grid_only_for_checked_boundary(monkeypatch, plan):
+    from . import gangcheng as gc
+    polygon = {"type": "Polygon", "coordinates": [[[117.35, 36.06], [117.94, 36.06],
+               [117.94, 36.55], [117.35, 36.55], [117.35, 36.06]]]}
+    monkeypatch.setattr(gc.reference, "counties",
+                        lambda: {"370116": {"geometry": polygon}, "370117": {"geometry": plan.area}})
+    work = gc.plan("laiwu")
+    g = gc.check_plan(work, "laiwu")
+    assert 16_000_000 < g["w"] * g["h"] <= 32_000_000
+    with pytest.raises(Issue, match="1600 万"):
+        grid(work)
+    with pytest.raises(Issue, match="钢城区"):
+        gc.check_plan(work)
+    work.area = plan.area
+    with pytest.raises(Issue, match="莱芜区"):
+        gc.check_plan(work, "laiwu")

@@ -19,14 +19,46 @@ import {
 } from './flow.js'
 import SceneMap from './SceneMap.vue'
 import DistrictPicker from './DistrictPicker.vue'
-import { clcdClasses } from '../clcd.js'
-import { referenceFor } from './reference.js'
+import { classrooms, localDistrict, referenceFor } from './reference.js'
 import Accuracy from './Accuracy.vue'
 import './cloud.css'
-const emit = defineEmits(['apply', 'close', 'practice'])
-const props = defineProps(['importError', 'busy', 'existing'])
+const emit = defineEmits(['apply', 'close', 'region-change'])
+const props = defineProps(['importError', 'busy', 'existing', 'startRegion', 'referenceCatalog'])
+const regions = props.referenceCatalog ?? {
+  scenes: {}, clcd: [], counties: [], warnings: ['地区清单读取失败，请检查本机服务和县界文件。'],
+}
+// 省市县和地图共用一个视图，每个本机研究区各自持有草稿、标注和任务。
+const localData = ref(null)
+const localRegion = computed(() => localData.value?.region || '')
+const local = computed(() => !!localRegion.value)
+const catalog = computed(() => localData.value ?? regions)
+// 辅助版单独保存修改和运行记录，普通入口继续使用用户原来的草稿。
+const assistedLink = new URLSearchParams(window.location.search).get('samples') === 'assisted'
+const assisted = computed(() => assistedLink && localRegion.value === 'laiwu')
+function workSlot(region) {
+  if (assistedLink && region === 'laiwu') return 'laiwu-assisted-work'
+  return (region || 'gee') + '-work'
+}
+const slot = computed(() => workSlot(localRegion.value))
+const localPath = path => local.value ? localRegion.value + '/' + path : path
+let cloudDraft
+const drafts = new Map()
+const showCloudTiles = ref(false)
+const archives = ref({})
+const legacy = computed(() => archives.value[localRegion.value])
+const localInfo = computed(() => local.value && catalog.value?.scenes?.[year.value])
+const localPeriods = computed(() => catalog.value?.plan?.periods || [])
+function endpoints() {
+  if (plan.value.samples.some(s => ![2020, 2025].includes(s.year))) return warn('中间年份已有样本，请先备份并移除对应标注。')
+  index.value = 0
+  plan.value.periods = plan.value.periods.filter(p => [2020, 2025].includes(p.year))
+}
+function validLocalPeriods(work, catalog) {
+  if (work.periods.some(p => !catalog.scenes[p.year])) throw Error('草稿对应的年份不完整，请恢复缺失的本机影像。')
+}
 const state = ref({
-  name: '无棣县局部',
+  name: '',
+  codes: [],
   project: '',
   plan: initial(),
   runs: {},
@@ -60,25 +92,35 @@ const asset = ref(''),
   bucket = ref(''),
   target = ref(''),
   fromYear = ref(2020)
-const localProgress = ref('')
+const custom = ref(false), account = ref(false)
 const selected = computed(() => plan.value.samples[picked.value])
 const labels = computed(() =>
   plan.value.samples.map((s, i) => ({ ...s, i })).filter((s) => s.year === year.value)
 )
-const online = computed(() => login.value.connected && login.value.project === state.value.project)
+const online = computed(() => local.value ? !!localInfo.value :
+  login.value.connected && login.value.project === state.value.project)
 const current = (stage, y = year.value) => {
   const job = validRun(plan.value, runs.value, y, stage)
+  if (local.value && job?.result?.revision !== catalog.value?.scenes?.[y]?.revision) return null
   return job?.project === state.value.project ? job : null
 }
-const restoring = ref(false), catalog = ref(null), display = ref('idle'), retryMap = ref(0)
-const reference = computed(() => referenceFor(catalog.value, plan.value.area, year.value, layer.value))
+const restoring = ref(false), display = ref('idle'), retryMap = ref(0)
+const reference = computed(() => local.value ? null : referenceFor(catalog.value, plan.value.area, year.value, layer.value))
 const scene = computed(() => current('preview'))
-const visibleScene = computed(() => !!scene.value && online.value && display.value === 'ready')
-const localCover = computed(() => reference.value && !reference.value.photo && (!online.value || !scene.value || display.value === 'failed'))
-const missingYears = computed(() => [2020, 2021, 2022, 2023, 2024, 2025].filter(y => !plan.value.periods.some(p => p.year === y)))
+const localResult = computed(() => local.value && tab.value === 2 ? current('export')?.id : undefined)
+watch(localResult, id => {
+  if (!id && layer.value === 'result') layer.value = 'true'
+})
+const visibleScene = computed(() => (!!scene.value || !!localInfo.value) && online.value && display.value === 'ready')
+const optical = computed(() => ['true', 'false'].includes(layer.value))
+const canMark = computed(() => !!scene.value && visibleScene.value && optical.value)
+watch([scene, online], () => {
+  if ((!scene.value || !online.value) && !optical.value) layer.value = 'true'
+})
+const missingYears = computed(() => (local.value ? localPeriods.value.map(p => p.year) : [2020, 2021, 2022, 2023, 2024, 2025]).filter(y => !plan.value.periods.some(p => p.year === y)))
 function fillYears() {
   const currentYear = year.value
-  plan.value.periods = [...plan.value.periods, ...missingYears.value.map(period)].sort((a, b) => a.year - b.year)
+  plan.value.periods = [...plan.value.periods, ...missingYears.value.map(y => local.value ? plain(localPeriods.value.find(p => p.year === y)) : period(y))].sort((a, b) => a.year - b.year)
   index.value = plan.value.periods.findIndex(p => p.year === currentYear)
 }
 const queried = computed(() => plan.value.periods.every((v) => current('preview', v.year)))
@@ -88,17 +130,19 @@ const jobs = computed(() => Object.values(runs.value).flatMap((x) => Object.valu
 const running = computed(() => jobs.value.some(active))
 const ready = computed(() => plan.value.periods.every((v) => current('test', v.year)))
 const channel = computed(() =>
-  plan.value.periods.map((v) => ({ year: v.year, job: Object.values(runs.value[v.year] || {}).at(-1) }))
+  plan.value.periods.map((v) => {
+    const job = Object.values(runs.value[v.year] || {}).at(-1)
+    return { year: v.year, job: job && job.signature === fingerprint(plan.value, v.year, job.stage) ? job : null }
+  })
 )
 let destroyed = false,
   timer,
   auto = false
 // 在线预览会先查询场景，再请求多张瓦片。以影像真正可见为终点，不把查询成功误报为出图。
-const canPractice = computed(() => [2020, 2025].every(y => catalog.value?.scenes?.[y]?.practice))
 const connecting = ref(false)
 const previewing = computed(() => jobs.value.some(j => active(j) && j.stage === 'preview'))
 const waitingForMap = computed(() => connecting.value || restoring.value || previewing.value ||
-  (online.value && !!scene.value && display.value === 'loading'))
+  (online.value && display.value === 'loading'))
 const elapsed = ref(0)
 let clock
 watch(waitingForMap, (waiting) => {
@@ -125,11 +169,24 @@ async function perform(fn) {
     loading.value = false
   }
 }
+// 检查仅针对点下按钮时的参数与样本。继续编辑后不再展示旧结论。
+watch(plan, () => { note.value = '' }, { deep: true })
+function checkSamples() {
+  perform(async () => {
+    const work = plain(plan.value)
+    const counts = await api(localPath('preflight'), work)
+    if (destroyed || JSON.stringify(work) !== JSON.stringify(plan.value)) return
+    note.value = Object.entries(counts).map(([year, n]) => year + ' 年 ' + n + ' 个').join('，') +
+      '。各年样本的地类、用途、位置和有效像元检查通过。未运行独立测试。'
+    document.querySelector('.cloud-shell aside')?.scrollTo(0, 0)
+  })
+}
 function save() {
-  if (auto)
-    storage('gee-work', plain(state.value))
-      .then(() => (saved.value = '本机草稿已保存'))
-      .catch(() => (saved.value = '缓存不可用，请导出备份'))
+  if (!auto) return
+  const key = slot.value
+  storage(key, plain(state.value))
+    .then(() => { if (key === slot.value) saved.value = '本机草稿已保存' })
+    .catch(() => { if (key === slot.value) saved.value = '缓存不可用，请导出备份' })
 }
 watch(state, save, { deep: true })
 watch(
@@ -149,9 +206,10 @@ watch(
   { immediate: true }
 )
 async function estimateGrid() {
+  if (!plan.value.area) return
   const conf = JSON.stringify({ ...plan.value, samples: [] })
   try {
-    const data = await api('estimate', JSON.parse(conf))
+    const data = await api(localPath('estimate'), JSON.parse(conf))
     if (conf === JSON.stringify({ ...plan.value, samples: [] })) estimate.value = data
   } catch (e) {
     if (conf === JSON.stringify({ ...plan.value, samples: [] })) estimate.value = { error: e.message }
@@ -184,6 +242,7 @@ function dropYear() {
   plan.value.periods.splice(i, 1)
 }
 function connect(change = false, storage = false) {
+  if (local.value) return
   perform(async () => {
     if (!state.value.project) throw Error('请填写你有权限使用的 Google Cloud 项目 ID。')
     connecting.value = true
@@ -196,10 +255,11 @@ function connect(change = false, storage = false) {
     } finally {
       connecting.value = false
     }
-    note.value = '已通过 Earth Engine 连接测试。'
+    account.value = false
   })
 }
 async function retryScene() {
+  if (local.value) { retryMap.value++; return }
   await perform(async () => {
     login.value = await api('status')
     if (!online.value && login.value.saved && !login.value.connected)
@@ -215,7 +275,7 @@ async function statusJob(j) {
     while (!destroyed && active(j)) {
       const result = await api('jobs/' + j.id)
       Object.assign(j, result)
-      if (active(j)) await new Promise((resolve) => setTimeout(resolve, 1200))
+      if (active(j)) await new Promise((resolve) => setTimeout(resolve, local.value ? 220 : 1200))
     }
     if (j.state === '失败') warn(j.year + ' 年 · ' + j.detail)
   } finally {
@@ -231,13 +291,14 @@ async function queue(stage, y, retry = false) {
   const chain = runs.value[y]
   const signature = fingerprint(plan.value, y, stage)
   const old = chain[stage]
-  if (retry && (!old || old.signature !== signature || old.parent !== parent))
+  // 不允许从其他区域的任务记录重试本机任务，反向也一样。
+  if (retry && (!old || old.signature !== signature || old.parent !== parent || old.project !== state.value.project))
     throw Error('配置已变化，请重新提交当前步骤。')
   const data = plain(plan.value)
   if (stage === 'preview') data.samples = []
   const { id } = retry
     ? await api('jobs/' + old.id + '/retry', {})
-    : await api('jobs', { stage, year: y, parent, plan: data, confirmed: true })
+    : await api(localPath('jobs'), { stage, year: y, parent, plan: data, confirmed: true })
   for (const k of stages.slice(stages.indexOf(stage))) {
     if (chain[k]) state.value.history.push({ id: chain[k].id, stage: k, year: y, state: chain[k].state })
     delete chain[k]
@@ -245,26 +306,76 @@ async function queue(stage, y, retry = false) {
   chain[stage] = { id, year: y, stage, signature, parent, state: '排队' }
   return statusJob(chain[stage])
 }
-function run(stage, all = false, retry = false) {
+// 从选区进入标注时，明确确认一次后才请求对应的影像。切换下拉框不会发送边界或样本。
+async function goStep(step) {
+  if (loading.value || props.busy || restoring.value) return
+  if (step !== 1 || tab.value === 1 || running.value) {
+    tab.value = step
+    return
+  }
+  if (tab.value !== 0 && (!online.value || !queried.value)) tab.value = 0
+  if (!plan.value.area) return warn('请先选择行政区或设置自定义边界。')
+  // 浏览省、市和县区只使用定位图。用户明确进入其他地区的影像步骤后才尝试恢复授权。
+  if (!local.value && !online.value && login.value.saved && state.value.project) {
+    restoring.value = true
+    try {
+      login.value = await api('connect', { project: state.value.project, resume: true })
+    } catch (e) {
+      account.value = true
+      return warn('未能恢复 GEE 连接。' + e.message)
+    } finally {
+      restoring.value = false
+    }
+    if (destroyed) return
+  }
+  if (!online.value) {
+    if (local.value) return warn('请检查' + state.value.name + '本机影像。')
+    account.value = true
+    return warn('请先连接 GEE，连接后就能加载所选日期的影像。')
+  }
+  if (queried.value) {
+    showCloudTiles.value = !local.value
+    if (!optical.value) layer.value = 'true'
+    tab.value = 1
+    return
+  }
+  run('preview', true, false, true)
+}
+function run(stage, all = false, retry = false, enter = false) {
   perform(async () => {
-    if (!online.value) throw Error('请先连接 Google Earth Engine。')
+    if (!online.value) throw Error(local.value ? '请检查本机影像。' : '请先连接 Google Earth Engine。')
     if (!estimate.value) {
       clearTimeout(timer)
       await estimateGrid()
     }
     if (!estimate.value?.w) throw Error(estimate.value?.error || '请先检查目标网格。')
-    const list = all ? plan.value.periods.map((v) => v.year).filter((y) => !current(stage, y)) : [year.value]
+    const years = plan.value.periods.map(v => v.year)
+    if (stage === 'preview') years.unshift(...years.splice(index.value, 1))
+    const list = all ? years.filter(y => !current(stage, y)) : [year.value]
     if (!list.length) return
-    const msg = {
-      preview: '提交研究区边界、影像参数和网格到 GEE，按需读取瓦片。',
+    const msg = local.value ? {
+      test: '已核对验证结果，确定用独立样本测试？调参后需要新的测试地块。',
+      export: all ? '在本机生成各年分类图和土地变化图谱？' : '',
+    }[stage] : {
+      preview: state.value.name + ' · 将边界和影像参数发送给 GEE，加载所选日期的卫星影像。不会上传样本。',
       validate: '提交研究区与当年训练、验证样本的几何和类别到 GEE。测试集不参与调参。',
       test: '确认验证通过并锁定模型？将提交独立测试样本。此后如调参，需要更换测试地块。',
       export: '提交已确认的计算参数，仅回传单波段分类成果。',
     }[stage]
-    if (!confirm(list.join('、') + ' 年 · ' + msg)) return
+    if (msg && !confirm(list.join('、') + ' 年 · ' + msg)) return
+    if (stage === 'preview') showCloudTiles.value = !local.value
+    if (enter) {
+      layer.value = 'true'
+      tab.value = 1
+    }
     const outcomes = await Promise.allSettled(list.map((y) => queue(stage, y, retry)))
     const failure = outcomes.find((x) => x.status === 'rejected')
     if (failure) throw failure.reason
+    // 单年成果先在同一视野内查看，其他年份完成后可复用它生成图谱。
+    if (local.value && stage === 'export' && !all) {
+      if (list[0] === year.value && localResult.value) layer.value = 'result'
+      return
+    }
     if (stage === 'export' && plan.value.periods.every((v) => current(stage, v.year))) await apply()
   })
 }
@@ -296,11 +407,7 @@ function select(i) {
 }
 function commit(geometry, replace = false) {
   if (!source.value.trim()) return warn('请填写标签来源。')
-  if (
-    !visibleScene.value &&
-    !confirm('当前没有本年影像预览。样本将标为待复核，连接并核对后方可训练。')
-  )
-    return
+  if (!canMark.value) return warn('请等待本年影像显示，并切换到真彩色或近红外假彩色再标注。')
   if (!plan.value.classes.some((c) => c.code === code.value)) return warn('请重新选择样本地类。')
   const value = {
     year: year.value,
@@ -318,56 +425,102 @@ function commit(geometry, replace = false) {
   parcel.value = ''
   error.value = ''
 }
-function setArea(area, codes = []) {
-  plan.value.area = area
+// 切换边界的所有入口复用同一段失效处理，防止把旧区样本直接用于新区。
+function setArea(region, name, codes = []) {
+  showCloudTiles.value = false
+  emit('region-change')
+  plan.value.area = region.area
+  if (region.epsg) plan.value.epsg = region.epsg
+  if (region.scale) plan.value.scale = region.scale
+  state.value.name = name
   state.value.codes = codes
+  custom.value = !codes.length
   tool.value = 'pan'
   picked.value = -1
+  for (const sample of plan.value.samples) sample.reviewed = false
+  past.length = 0
+}
+function confirmChange(work = state.value) {
+  return !work.plan.samples.length || confirm('切换研究区后，原云端草稿的样本将保留并标为待复核。请移除范围外的样本后再训练。继续吗？')
+}
+function activate(work, data = null) {
+  // 两条流程各自保存计划和任务。撤销栈、编辑中的地块和上传文件也不能跨研究区复用。
+  if (local.value) drafts.set(localRegion.value, state.value)
+  else cloudDraft = state.value
+  auto = false
+  index.value = 0
+  tab.value = 0
+  tool.value = 'pan'
+  picked.value = -1
+  past.length = 0
+  parcel.value = asset.value = boundary.value = bucket.value = target.value = ''
+  upload.value = null
+  source.value = '影像目视判读（功能演示）'
+  role.value = 'train'
+  code.value = work.plan.classes[0].code
+  fromYear.value = work.plan.periods[0].year
+  custom.value = !data && !work.codes?.length
+  account.value = false
+  showCloudTiles.value = false
+  display.value = 'idle'
+  if (!optical.value) layer.value = 'true'
+  saved.value = ''
+  localData.value = data
+  state.value = work
+  auto = true
+  emit('region-change')
+  resume()
+}
+async function loadLocal(region) {
+  // 缺失或损坏时保留当前选区。读取失败不能当成空草稿写回，以免覆盖课前标注。
+  const { code, name } = classrooms[region]
+  const [data, old] = await Promise.all([
+    api(region), drafts.get(region) ?? storage(workSlot(region)).catch(() => {
+      throw Error('无法读取' + name + '的标注，请检查浏览器存储后重试。')
+    }),
+  ])
+  if (destroyed) return
+  if (data.region !== region || data.project !== 'local:' + region || (old && old.project !== data.project))
+    throw Error('影像或草稿的地区与选区不一致，原标注已保留。')
+  // 仅首次打开辅助版时读取课前样本，刷新页面保留之后的手工编辑。
+  const seed = !old && assistedLink && region === 'laiwu' ? await api('laiwu/assisted') : null
+  if (destroyed) return
+  const work = old || { project: data.project, plan: seed || plain(data.plan), runs: {}, history: [], sync: null }
+  validLocalPeriods(work.plan, data)
+  activate({ ...work, codes: [code], name }, data)
+}
+async function loadRegion(codes, name) {
+  const regionKey = localDistrict(codes)
+  if (regionKey) {
+    if (localRegion.value !== regionKey) await loadLocal(regionKey)
+    return
+  }
+  const target = local.value ? cloudDraft : state.value
+  const same = target.codes?.length === codes.length && codes.every(c => target.codes.includes(c))
+  if (same && target.plan.area) {
+    if (local.value) activate(target)
+    return
+  }
+  if (!confirmChange(target)) return
+  const region = await api('reference/area', { codes, periods: target.plan.periods.length })
+  if (destroyed) return
+  if (local.value) activate(target)
+  setArea(region, name, codes)
 }
 function chooseArea({ codes, name }) {
-  if (plan.value.samples.length &&
-      !confirm('切换研究区会保留已有样本并标为待复核。请移除范围外的样本后再训练。继续吗？')) return
-  perform(async () => {
-    const region = await api('reference/area', { codes, periods: plan.value.periods.length })
-    if (destroyed) return
-    setArea(region.area, codes)
-    state.value.name = name
-    plan.value.epsg = region.epsg
-    plan.value.scale = region.scale
-    for (const sample of plan.value.samples) sample.reviewed = false
-    past.length = 0
-    note.value = '已按 CTAmap 2025 县界定位。当前网格 ' + region.scale + ' 米，可在下方调整。'
-  })
+  if (loading.value || running.value || props.busy || restoring.value) return
+  perform(() => loadRegion(codes, name))
 }
-const canUseLocal = computed(() => plan.value.epsg === 32650 && plan.value.scale >= 30 &&
-  plan.value.periods.every(p => catalog.value?.clcd.includes(p.year)) && !!reference.value)
-function useLocal() {
-  perform(async () => {
-    const sourcePlan = plain({ ...plan.value, samples: [] })
-    if (!state.value.name.trim()) throw Error('请填写研究区名称。')
-    const files = []
-    try {
-      for (const { year } of sourcePlan.periods) {
-        localProgress.value = '正在按研究区裁剪 ' + year + ' 年 CLCD…'
-        const body = await api('reference/clcd/' + year, sourcePlan, true)
-        if (destroyed) return
-        files.push({ year, file: new File([body], 'CLCD_' + year + '.tif', { type: 'image/tiff' }) })
-      }
-      emit('apply', { files, meta: {
-        name: state.value.name.trim(), source: 'CLCD · 本机已有地类 · 最近邻 ' + sourcePlan.scale + ' m',
-        complete: true, raw: false, clcd: false, samples: [],
-        classes: clcdClasses().map(c => ({ ...c, mapping: String(c.code) })),
-      } })
-    } finally {
-      localProgress.value = ''
-    }
-  })
+async function customArea(area, name) {
+  // 校验通过再替换已选区。已绘制的自交多边形与损坏的文件均不应污染草稿。
+  await api('estimate', { ...plain(plan.value), area, samples: [] })
+  if (!destroyed && confirmChange()) setArea({ area }, name)
 }
 function draw(geo) {
   if (loading.value || running.value || props.busy) return
   if (tool.value === 'area') {
-    setArea(geo)
-    state.value.name = '自绘研究区'
+    tool.value = 'pan'
+    perform(() => customArea(geo, '自绘研究区'))
     return
   }
   commit(geo, picked.value >= 0)
@@ -398,13 +551,7 @@ function importDoc(e, kind) {
       throw Error(file.name + ' 无法解析，请选择完整的 JSON 或 GeoJSON 文件。当前草稿已保留。')
     }
     if (kind === 'area') {
-      const area = cleanGeometry(data)
-      await api('estimate', { ...plain(plan.value), area, samples: [] })
-      if (plan.value.samples.length && !confirm('边界将更新，原样本会保留并标为待复核。继续吗？')) return
-      setArea(area)
-      for (const sample of plan.value.samples) sample.reviewed = false
-      past.length = 0
-      state.value.name = file.name.replace(/\.(geo)?json$/i, '')
+      await customArea(cleanGeometry(data), file.name.replace(/\.(geo)?json$/i, ''))
     }
     else if (kind === 'draft') {
       await draft(data)
@@ -415,15 +562,22 @@ async function draft(data) {
   if (typeof data.name !== 'string' || !data.name.trim()) throw Error('请检查草稿名称。')
   if (running.value) throw Error('请等待本次任务结束。')
   if (!data.plan) throw Error('缺少影像参数，请选择由“备份草稿”导出的 JSON。')
+  // 旧备份可能只有名称，没有区县编码。服务器再次核对县界、年份、网格和样本。
+  const region = localDistrict(data.codes) || (!data.codes?.length &&
+    Object.keys(classrooms).find(key => classrooms[key].name === data.name.trim()))
+  if (region) {
+    const { code, name } = classrooms[region]
+    const checked = await api(region + '/check-import', data.plan)
+    const dataSet = localRegion.value === region ? localData.value : await api(region)
+    validLocalPeriods(checked, dataSet)
+    if (destroyed || !confirm('用这份草稿替换' + name + '的参数和样本？已生成的图谱会保留。')) return
+    activate({ name, codes: [code], project: dataSet.project, plan: checked, runs: {}, history: [], sync: null }, dataSet)
+    return
+  }
   const checked = await api('check-import', data.plan)
-  if (!confirm('替换当前工作区的参数和样本？已生成图谱保持不变，重新计算需要重新查询影像。')) return
-  index.value = 0
-  past.length = 0
-  picked.value = -1
-  tool.value = 'pan'
-  tab.value = 0
-  state.value = { ...state.value, name: data.name, plan: checked, codes: [], runs: {}, history: [], sync: null }
-  code.value = plan.value.classes[0].code
+  if (!confirm('替换云端工作区的参数和样本？已生成图谱保持不变，重新计算需要重新查询影像。')) return
+  activate({ name: data.name, plan: checked, codes: [], runs: {}, history: [], sync: null,
+    project: (local.value ? cloudDraft : state.value).project })
 }
 async function install(data) {
   if (data.type === 'FeatureCollection') {
@@ -435,7 +589,7 @@ async function install(data) {
   }
   if (!Array.isArray(data.samples) || !data.samples.length || !Array.isArray(data.classes))
     throw Error('未找到样本和地类字典，请选择“导出样本”生成的文件。当前标注已保留。')
-  const checked = await api('check-import', { ...plain(plan.value), classes: data.classes, samples: data.samples })
+  const checked = await api(localPath('check-import'), { ...plain(plan.value), classes: data.classes, samples: data.samples })
   if (plan.value.samples.length && !confirm('导入将替换当前标注与字典，请先备份。继续吗？')) return
   plan.value.classes = checked.classes
   plan.value.samples = checked.samples
@@ -491,34 +645,44 @@ function sendImage() {
     await checkSync()
   })
 }
-onMounted(async () => {
-  const referenceReady = api('reference').then((v) => (catalog.value = v)).catch(() => {
-    catalog.value = { scenes: {}, clcd: [], counties: [], warnings: ['本机参考数据暂不可用，请检查本机服务和地区文件。'] }
-  })
-  await perform(async () => {
-    const old = await storage('gee-work').catch(() => null)
-    if (old) {
-      state.value = old
-      code.value = old.plan.classes[0]?.code
-      resume()
-    }
-    auto = true
-    const [status] = await Promise.all([api('status'), referenceReady])
-    login.value = status
-    if (!state.value.project && status.connected) state.value.project = status.project
-  })
-  // 仅恢复已有项目和已授权的账号。恢复失败不弹 OAuth 窗口，不创建新任务。
-  if (!destroyed && login.value.saved && !login.value.connected && state.value.project) {
-    restoring.value = true
-    try {
-      login.value = await api('connect', { project: state.value.project, resume: true })
-    } catch (e) {
-      note.value = 'GEE 自动恢复失败。' + e.message + ' 可点连接测试重试。'
-    } finally {
-      restoring.value = false
-    }
+onMounted(() => perform(async () => {
+  // status 仅读取本机的连接标记。打开工作区和选择行政区都不登录 Google。
+  const [old, status, backups] = await Promise.all([
+    storage('gee-work').catch(() => null), api('status').catch(() => ({})),
+    Promise.all(Object.entries(classrooms).map(async ([key, region]) =>
+      [key, await storage(region.archive).catch(() => null)])),
+  ])
+  if (destroyed) return
+  login.value = status
+  const counties = regions.counties
+  const previousRegion = localDistrict(old?.codes)
+  const hasWork = old && (old.plan.samples.length || old.history?.length || Object.keys(old.runs || {}).length)
+  archives.value = Object.fromEntries(backups)
+  // 旧版云端任务与本机任务的模型和网格可能不同，原记录单独备份，不混入本机草稿。
+  if (previousRegion && hasWork) {
+    archives.value[previousRegion] = old
+    await storage(classrooms[previousRegion].archive, plain(old))
+    if (destroyed) return
   }
-})
+  if (old && !previousRegion) {
+    state.value = old
+    code.value = old.plan.classes[0].code
+    custom.value = !old.codes?.length
+  } else if (old?.project) state.value.project = old.project
+  if (!state.value.project && status.connected) state.value.project = status.project
+  auto = true
+  if (props.startRegion) {
+    await loadLocal(props.startRegion)
+    return
+  }
+  // 仅浏览过行政区时，从省域开始便于逐级定位。已标注或自绘的云端项目仍按原边界打开。
+  const placeholder = old?.name === '无棣县局部' && !old.codes?.length &&
+    JSON.stringify(old.plan.area?.coordinates) === '[[[117.762,37.976],[117.798,37.976],[117.798,38.002],[117.762,38.002],[117.762,37.976]]]'
+  if (counties.length && (!plan.value.area || (!hasWork && (old?.codes?.length || placeholder)))) {
+    await loadRegion(counties.map(c => c.code), counties[0].province)
+  }
+  resume()
+}))
 onUnmounted(() => {
   destroyed = true
   clearInterval(clock)
@@ -527,26 +691,29 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="cloud-shell">
+  <div class="cloud-shell" :class="{ classroom: local }">
     <header class="split">
-      <div><strong>GEE 在线分类</strong>　<small>LandAtlas V{{ version }}</small></div>
+      <div><strong>GEE 在线分类{{ assisted ? ' · 辅助标注' : '' }}</strong>　<small>LandAtlas V{{ version }}</small></div>
       <div class="cloud-actions">
-        <small>{{ saved }}</small
-        ><button @click="jsonFile({ name: state.name, plan }, '云端分类草稿')">备份草稿</button>
+        <small>{{ saved }}</small>
+        <a v-if="assisted || (localRegion === 'laiwu' && catalog.hasAssisted)"
+          class="sample-switch" :href="assisted ? '?laiwu=1' : '?laiwu=1&samples=assisted'"
+          target="_blank" rel="noopener">{{ assisted ? '打开我的原稿' : '打开辅助标注' }} ↗</a>
+        <button :disabled="!plan.area" @click="jsonFile({ name: state.name, codes: state.codes, plan }, local ? state.name + '本机草稿' : '云端分类草稿')">备份草稿</button>
         <button
-          v-if="props.existing"
+          v-if="props.existing && !!props.existing.cloud.local === local"
           :disabled="loading || running"
           @click="perform(() => draft({ name: props.existing.name, plan: props.existing.cloud.plan }))"
         >
           载入当前项目参数与样本
         </button>
-        <button :disabled="loading || running" @click="$refs.backup.click()">导入草稿</button
+        <button :disabled="loading || running || restoring" @click="$refs.backup.click()">导入草稿</button
         ><input ref="backup" type="file" hidden @change="importDoc($event, 'draft')" />
         <button :disabled="busy" @click="emit('close')">返回本地导入 ×</button>
       </div>
     </header>
-    <nav aria-label="云端分类步骤">
-      <button v-for="(s, i) in tabs" :aria-current="tab === i ? 'step' : undefined" @click="tab = i">
+    <nav aria-label="监督分类步骤">
+      <button v-for="(s, i) in tabs" :aria-current="tab === i ? 'step' : undefined" @click="goStep(i)">
         <b>{{ i + 1 }}</b
         >{{ s }}
       </button>
@@ -554,18 +721,21 @@ onUnmounted(() => {
     <div class="cloud-body">
       <section class="map-side">
         <div class="split map-head">
-          <strong>{{ state.name }} · {{ year }}</strong>
-          <strong v-if="localCover" class="linked">CLCD 地类图</strong>
-          <select v-else v-model="layer" aria-label="预览图层">
+          <strong>{{ state.name || '选择研究区' }} · {{ year }}</strong>
+          <select v-model="layer" aria-label="预览图层">
             <option value="true">真彩色</option>
             <option value="false">近红外假彩色</option>
-            <option value="obs" :disabled="!online || !scene">有效观测次数</option>
-            <option value="missing" :disabled="!online || !scene">缺测分布</option>
+            <option v-if="localResult" value="result">本年分类图</option>
+            <option v-if="!local" value="obs" :disabled="!online || !scene">有效观测次数</option>
+            <option v-if="!local" value="missing" :disabled="!online || !scene">缺测分布</option>
           </select>
         </div>
         <SceneMap
           :area="plan.area"
-          :run="online && scene?.id"
+          :run="showCloudTiles && !local && online && scene?.id"
+          :local-region="localRegion"
+          :local-year="localInfo ? year : undefined"
+          :local-result="layer === 'result' ? localResult : undefined"
           :reference="reference"
           :retry="retryMap"
           @display="display = $event"
@@ -581,16 +751,24 @@ onUnmounted(() => {
         />
         <div v-if="waitingForMap && elapsed >= 12" class="map-delay">
           <span>{{ connecting || restoring ? '正在连接 GEE' : previewing ? '正在查询影像' : '正在加载地图' }} · 已等 {{ elapsed }} 秒。{{ reference && !visibleScene ? '本机参考图仅供定位。' : '可继续等待。' }}</span>
-          <button v-if="canPractice" :disabled="busy" @click="emit('practice')">无棣局部离线练习</button>
         </div>
         <div class="map-caption">
           <span v-if="display === 'failed'">
-            云端影像加载失败，{{ reference ? '已显示本机参考图' : '仅显示边界' }}。
+            {{ local ? '本机影像读取失败，请检查文件。' : '云端影像加载失败，' + (reference ? '已显示本机参考图。' : '仅显示边界。') }}
             <button :disabled="restoring || loading" @click="retryScene">重试地图</button>
           </span>
-          <span v-else-if="!scene || !online">
-            {{ reference ? '本机参考图仅供定位' : '仅显示边界与标注' }} ·
-            {{ restoring ? '正在恢复 GEE 连接…' : !online ? '连接 GEE 后查看云端影像' : '查询本年影像后可标注' }}
+          <span v-else-if="local && layer === 'result' && visibleScene">
+            {{ year }} 年本机分类 · <span v-for="c in plan.classes" :key="c.code"><b :style="{ color: c.color }">■</b> {{ c.name }}　</span>
+          </span>
+          <span v-else-if="local && localInfo && visibleScene">
+            Sentinel-2 · 10 米 · {{ year }} 年 4–6 月 · 区内有效覆盖 {{ localInfo.coverage.missing ? (100 * localInfo.coverage.valid).toFixed(4) : '100' }}%
+            <template v-if="localInfo.coverage.missing"> · 缺测 {{ localInfo.coverage.missing }} 像元</template>
+          </span>
+          <span v-else-if="local">{{ localInfo || loading ? '正在读取本机影像…' : '请检查本机影像。' }}</span>
+          <span v-else-if="previewing && !scene">正在加载所选日期的卫星影像…</span>
+          <span v-else-if="!showCloudTiles || !scene || !online">
+            {{ reference ? '卫星参考影像' : !plan.area ? '请先设置研究区' : '本年无本机卫星概览' }} ·
+            {{ restoring ? '正在恢复 GEE 连接…' : !online ? '连接 GEE 后查看云端影像' : '进入标注时加载所选日期的影像' }}
           </span>
           <span v-else-if="!visibleScene">正在加载 GEE 影像，完成后自动切换…</span>
           <span v-else
@@ -606,23 +784,26 @@ onUnmounted(() => {
             }}</span
           >
           <span v-if="visibleScene && reference">区外 · {{ reference.label }}</span>
+          <button v-if="!local && !reference && plan.area && !scene && online && !previewing" :disabled="loading || running"
+            @click="run('preview')">加载本年影像</button>
           <span v-if="tool !== 'pan'"
             >{{ tool === 'point' ? '单击落点' : '单击添加顶点，完成后闭合'
             }}{{ picked >= 0 ? ' · 重绘所选样本' : '' }}</span
           >
         </div>
-        <div v-if="localCover" class="cover-key">
-          <span v-for="c in clcdClasses()" :key="c.code"><i :style="{ background: c.color }"></i>{{ c.name }}</span>
-        </div>
         <div class="period-row">
           <button v-for="(v, i) in plan.periods" :aria-pressed="i === index" @click="index = i">
-            {{ v.year }} <small>{{ v.sensor }}</small
+            {{ v.year }} <small v-if="!local">{{ v.sensor }}</small
             ><i v-if="current('test', v.year)">✓</i></button
-          ><button v-if="tab === 0" :disabled="loading || running || busy" @click="addYear">＋ 年份</button>
-          <button v-if="tab === 0 && missingYears.length && canUseLocal" class="fill-years"
-            :disabled="loading || running || busy" @click="fillYears">补齐 2020—2025</button>
+          ><button v-if="!local && tab === 0" :disabled="loading || running || busy" @click="addYear">＋ 年份</button>
+          <button v-if="tab === 0 && missingYears.length" class="fill-years"
+            :disabled="loading || running || busy" @click="fillYears">{{ local ? '恢复全部年份' : '补齐 2020—2025' }}</button>
+          <button class="primary next-samples" v-if="tab === 0" @click="goStep(1)"
+            :disabled="loading || running || busy || !plan.area || !!estimate?.error || restoring || tool === 'area'">
+            下一步 · 标注样本
+          </button>
         </div>
-        <div class="job-list">
+        <div class="job-list" v-if="channel.some(row => row.job && (!local || active(row.job) || row.job.state !== '成功'))">
           <div v-for="{ year: y, job: j } in channel" class="split">
             <button @click="index = plan.periods.findIndex((v) => v.year === y)">{{ y }} 年</button>
             <span v-if="j"
@@ -646,93 +827,83 @@ onUnmounted(() => {
       </section>
       <aside :key="tab">
         <div class="split">
-          <strong>{{ tabs[tab] }}</strong
-          ><span :class="online ? 'linked' : 'offline'">{{
-            online ? '已连接 · ' + state.project : restoring ? '正在恢复连接…' : '未连接'
-          }}</span>
+          <strong>{{ tab === 0 ? '研究区' : tabs[tab] }}</strong>
+          <span v-if="local" class="scene-status" :class="visibleScene ? 'linked' : 'offline'" role="status">
+            <i></i>{{ display === 'failed' ? '影像加载失败' : visibleScene ? '影像就绪' : '加载影像中' }}
+          </span>
+          <button v-else-if="tab === 0" class="connection" :class="online ? 'linked' : 'offline'"
+            :aria-expanded="account" :disabled="loading || running || restoring" @click="account = !account">
+            <i></i>{{ online ? 'GEE 已连接' : restoring ? '正在连接…' : '连接 GEE' }}
+            <span aria-hidden="true">{{ account ? '▴' : '▾' }}</span>
+          </button>
+          <span v-else :class="online ? 'linked' : 'offline'">{{ online ? '已连接' : '未连接' }}</span>
         </div>
         <div v-if="error || importError" class="cloud-error" role="alert">{{ error || importError }}</div>
         <p v-if="catalog?.warnings?.length && tab === 0" role="status">{{ catalog.warnings.join(' ') }}</p>
         <p v-if="note" role="status">{{ note }}</p>
         <p v-if="loading || busy" role="status">
           {{
-            localProgress || (running
+            running
               ? '正在处理，请查看各年进度。'
               : busy
               ? '正在校验回传成果…'
-              : '请求处理中。授权时请查看浏览器。')
+              : '正在处理…'
           }}
         </p>
-        <fieldset :disabled="loading || running || busy">
+        <fieldset :disabled="loading || running || busy || restoring">
           <template v-if="tab === 0">
-            <DistrictPicker v-if="catalog?.counties?.length" :catalog="catalog" :selected="state.codes" @choose="chooseArea" />
-            <div class="cloud-actions map-processing">
-              <button class="primary" :disabled="!online || !estimate?.w || queried" @click="run('preview', true)">
-                {{ queried ? '已查询全部年份' : '查询 GEE 影像' }}
-              </button>
-              <button v-if="scene" :disabled="!online" @click="run('preview')">刷新本年</button>
-              <button v-if="canUseLocal" :disabled="!estimate?.w" @click="useLocal">本机 CLCD 生成图谱</button>
+            <DistrictPicker v-if="regions.counties?.length" :catalog="regions" :selected="state.codes" @choose="chooseArea" />
+            <div class="connection-panel" v-if="!local && account">
+              <label>Google Cloud 项目 ID<input v-model.trim="state.project" :disabled="restoring" placeholder="填写自己的项目 ID" /></label>
+              <div class="cloud-actions">
+                <button class="primary" :disabled="restoring" @click="connect()">
+                  {{ login.saved ? '连接测试' : 'Google 授权并连接' }}
+                </button>
+                <button :disabled="restoring" @click="connect(true)">切换账号</button>
+                <button v-if="login.saved" :disabled="restoring" @click="perform(async () => (login = await api('logout', {})))">退出</button>
+              </div>
             </div>
-            <small v-if="canUseLocal">本机计算按当前范围和年份裁剪已有地类图，不进行 GEE 训练。</small>
-            <div v-if="canPractice" class="practice-link">
-              <button @click="emit('practice')">本机影像选样分类</button>
-              <small>无棣局部 · 2020 和 2025 年 · 可离线练习</small>
-            </div>
-            <label>Google Cloud 项目 ID<input v-model.trim="state.project" :disabled="restoring" placeholder="填写自己的项目 ID" /></label>
-            <div class="cloud-actions">
-              <button class="primary" :disabled="restoring" @click="connect()">
-                {{ login.saved ? '连接测试' : 'Google 授权并连接' }}</button
-              ><button :disabled="restoring" @click="connect(true)">切换账号</button
-              ><button v-if="login.saved" :disabled="restoring" @click="perform(async () => (login = await api('logout', {})))">
-                退出
+            <div class="region-options">
+              <button type="button" class="boundary-toggle" v-if="!local && regions.counties?.length"
+                :aria-expanded="custom" @click="custom = !custom; tool = 'pan'">
+                {{ custom ? '收起自定义边界' : '自定义边界' }}
               </button>
+              <span class="source-info" v-if="local">GEE 预合成 · 本机计算</span>
+              <details class="grid-options">
+                <summary>{{ estimate?.w ? estimate.areaKm2.toLocaleString('zh-CN', {maximumFractionDigits: 2}) + ' km² · ' + plan.scale + ' m' : '网格设置' }}</summary>
+                <div class="pair">
+                  <label>投影 EPSG<input type="number" :readonly="local" v-model.number="plan.epsg" /></label>
+                  <label>像元边长（米）<input type="number" min="1" :readonly="local" v-model.number="plan.scale" /></label>
+                </div>
+                <p v-if="estimate?.w">{{ estimate.w }} × {{ estimate.h }} 像元 · {{ plan.periods.length }} 期约
+                  {{ (estimate.bytes / 1048576).toFixed(2) }} MiB（未压缩）</p>
+              </details>
             </div>
-            <small
-              >授权会打开 Google 页面。本机保存独立凭据。查询仅提交边界和筛选参数，不会自动上传文件。</small
-            >
-            <h3>研究区与共同网格</h3>
-            <input v-model.trim="state.name" aria-label="研究区名称" maxlength="40" />
-            <div class="cloud-actions">
-              <button :aria-pressed="tool === 'area'" @click="tool = tool === 'area' ? 'pan' : 'area'">
-                {{ tool === 'area' ? '取消绘制' : '绘制研究区' }}
-              </button>
-              <button @click="$refs.geo.click()">导入 GeoJSON</button
-              ><input ref="geo" type="file" hidden @change="importDoc($event, 'area')" />
-              <button
-                @click="() => {
-                  setArea(initial().area)
-                  plan.scale = 30
-                  state.name = '无棣县局部'
-                  plan.epsg = 32650
-                }"
-              >
-                无棣示例范围
-              </button>
-            </div>
-            <details>
-              <summary>使用 GEE 边界资产</summary>
-              <input placeholder="projects/…/assets/…" v-model.trim="boundary" /><button
-                :disabled="!online"
-                @click="perform(async () => (setArea(await api('boundary', { path: boundary }))))"
-              >
-                读取边界
-              </button>
-            </details>
-            <div class="pair">
-              <label>投影 EPSG<input type="number" v-model.number="plan.epsg" /></label
-              ><label>像元边长（米）<input type="number" min="1" v-model.number="plan.scale" /></label>
-            </div>
-            <p v-if="estimate?.error" class="cloud-error">{{ estimate.error }}</p>
-            <div v-if="estimate?.w" class="grid-info">
-              <strong>{{ estimate.areaKm2.toFixed(3) }} km²</strong> · {{ estimate.w }} ×
-              {{ estimate.h }} 像元<br />
-              {{ estimate.bounds.map((n) => n.toFixed(4)).join(' / ') }}（西南东北）<br />
-              {{ plan.periods.length }} 期约 {{ (estimate.bytes / 1048576).toFixed(2) }} MiB（未压缩），按
-              1024 像元分块。重采样不增加影像细节。
+            <div class="boundary-tools" v-if="!local && (custom || !regions.counties.length)">
+              <p>仅在研究范围与行政区不一致时使用。新边界将替换当前范围。</p>
+              <div class="cloud-actions">
+                <button :aria-pressed="tool === 'area'" @click="tool = tool === 'area' ? 'pan' : 'area'">
+                  {{ tool === 'area' ? '取消绘制' : '绘制研究区' }}
+                </button>
+                <button @click="$refs.geo.click()">导入 GeoJSON</button>
+                <input ref="geo" type="file" hidden accept=".geojson,.json" @change="importDoc($event, 'area')" />
+              </div>
+              <details>
+                <summary>使用 GEE 边界资产</summary>
+                <div class="pair">
+                  <input aria-label="边界资产地址" placeholder="projects/…/assets/…" v-model.trim="boundary" />
+                  <button :disabled="!online || !boundary"
+                    @click="perform(async () => customArea(await api('boundary', { path: boundary }), boundary.split('/').pop()))">读取边界</button>
+                </div>
+              </details>
+              <label v-if="plan.area && !state.codes?.length">研究区名称<input v-model.trim="state.name" maxlength="40" /></label>
             </div>
             <h3>年度影像 · {{ year }}</h3>
             <div class="pair">
-              <label
+              <label v-if="local">年份<select v-model="index" aria-label="影像年份">
+                <option v-for="(v, i) in plan.periods" :key="v.year" :value="i">{{ v.year }}</option>
+              </select></label>
+              <label v-else
                 >年份<input
                   type="number"
                   :disabled="!!labels.length"
@@ -743,7 +914,7 @@ onUnmounted(() => {
                   max="9999"
               /></label>
               <label
-                >传感器<select v-model="p.sensor">
+                >传感器<select v-model="p.sensor" :disabled="local">
                   <template v-for="(_, k) in sensors"
                     ><option v-if="available(k)" :value="k">
                       {{ k === 'asset' ? '影像资产' : k === 'S2' ? 'Sentinel-2' : 'Landsat ' + k.slice(1) }}
@@ -753,13 +924,13 @@ onUnmounted(() => {
               >
             </div>
             <div class="pair">
-              <label>起始日<input type="date" v-model="p.start" /></label
-              ><label>结束日（含）<input type="date" v-model="p.end" /></label>
+              <label>起始日<input type="date" :readonly="local" v-model="p.start" /></label
+              ><label>结束日（含）<input type="date" :readonly="local" v-model="p.end" /></label>
             </div>
             <div class="pair" v-if="p.sensor !== 'asset'">
-              <label>最大云量 %<input type="number" min="0" max="100" v-model.number="p.cloud" /></label>
+              <label>最大云量 %<input type="number" min="0" max="100" :readonly="local" v-model.number="p.cloud" /></label>
               <label
-                >合成<select v-model="p.composite">
+                >合成<select v-model="p.composite" :disabled="local">
                   <option value="median">中位数</option>
                   <option value="mean">平均值</option>
                 </select></label
@@ -785,21 +956,60 @@ onUnmounted(() => {
                 </button>
               </details>
             </template>
-            <p>基础波段 · blue / green / red / nir / swir1 / swir2</p>
-            <label v-for="(expr, k) in formula" class="check"
-              ><input type="checkbox" v-model="p.features" :value="k" />{{ k }} = {{ expr }}</label
-            >
-            <div v-if="scene">
-              <p>{{ scene.result.product.dataset }} · {{ scene.result.product.mask }}</p>
+            <div class="split" v-if="local && localInfo">
+              <small>候选影像 {{ localInfo.items.length }} 景 · 10 米网格</small>
+              <button v-if="plan.periods.length > 2 && plan.periods.some(p => p.year === 2020) && plan.periods.some(p => p.year === 2025)"
+                @click="endpoints">仅用 2020 和 2025</button>
+            </div>
+            <small v-if="assisted">辅助标注单独保存。初始点位依据 Sentinel-2 影像和 CLCD 选取，供课堂演示，未经实地核验。</small>
+            <p v-if="local && plan.samples.length" class="sample-summary">
+              已标注　{{ plan.periods.map(v => v.year + ' 年 ' + plan.samples.filter(s => s.year === v.year).length + ' 个').join('　·　') }}
+            </p>
+            <p v-if="estimate?.error" class="cloud-error">{{ estimate.error }}</p>
+            <h3>光谱指数 · {{ year }}</h3>
+            <div class="indices">
+              <label v-for="([title, a, b], k) in formula" :key="k" class="check index-row">
+                <input type="checkbox" v-model="p.features" :value="k" :aria-label="k + ' ' + title" />
+                <span class="index-title">{{ title }}</span>
+                <math display="block" :aria-label="k + ' 等于 ' + a + ' 与 ' + b + ' 的反射率之差除以二者之和'">
+                  <mi mathvariant="normal">{{ k }}</mi><mo>=</mo>
+                  <mfrac>
+                    <mrow>
+                      <msub><mi>ρ</mi><mtext>{{ a }}</mtext></msub><mo>−</mo>
+                      <msub><mi>ρ</mi><mtext>{{ b }}</mtext></msub>
+                    </mrow>
+                    <mrow>
+                      <msub><mi>ρ</mi><mtext>{{ a }}</mtext></msub><mo>+</mo>
+                      <msub><mi>ρ</mi><mtext>{{ b }}</mtext></msub>
+                    </mrow>
+                  </mfrac>
+                </math>
+              </label>
+            </div>
+            <small class="index-note">ρ 表示地表反射率。NIR 为近红外，Red 为红光，Green 为绿光，SWIR1 为短波红外第一波段。</small>
+            <button v-if="local && legacy" @click="jsonFile(legacy, state.name + '原云端草稿')">备份原有{{ state.name }}云端草稿</button>
+            <details v-if="local && localInfo">
+              <summary>影像来源 · {{ localInfo.product.dataset }}</summary>
+              <p>已在 GEE 合成并保存，当前区域的显示和分类由本机完成。可见光与近红外为原生 10 米，短波红外从 20 米对齐到 10 米。</p>
+              <p>场景云量不超过 80% · {{ localInfo.product.mask }}</p>
+              <p v-for="v in localInfo.items" :key="v.id">{{ v.date }} · {{ v.id }}</p>
+            </details>
+            <div v-else-if="scene">
               <details>
-                <summary>查看 {{ scene.result.items.length }} 景候选日期与标识</summary>
+                <summary>影像详情 · {{ scene.result.items.length }} 景</summary>
+                <p>{{ scene.result.product.dataset }} · {{ scene.result.product.mask }}</p>
+                <button :disabled="!online" @click="run('preview')">刷新本年影像</button>
                 <p v-for="v in scene.result.items">{{ v.date }} · {{ v.id }}</p>
               </details>
             </div>
             <button v-if="plan.periods.length > 2" @click="dropYear">移除此年</button>
-            <small>刷新将使该年下游结果失效。云量为景级筛选，按研究区显示合成后有效覆盖。</small>
           </template>
           <template v-if="tab === 1">
+            <p v-if="local">每年每类至少各标 1 个训练、验证和独立测试样本，三者选不同地块。可先做一年，在「训练与检验」查看本年分类图。</p>
+            <div v-if="local" class="cloud-actions">
+              <button @click="checkSamples" :disabled="loading || running || busy">课前检查样本</button>
+              <small>检查全部年份，不训练模型</small>
+            </div>
             <h3>地类字典 · 0 保留为缺测</h3>
             <div v-for="(c, i) in plan.classes" class="class-line">
               <input type="color" v-model="c.color" aria-label="地类颜色" /><input
@@ -829,7 +1039,7 @@ onUnmounted(() => {
               ＋ 增加地类
             </button>
             <h3>{{ year }} 年 · {{ picked < 0 ? '绘制样本' : '编辑 ' + selected?.parcel }}</h3>
-            <small v-if="!visibleScene">当前没有本年云端影像。离线标注须在影像可见后逐项复核。</small>
+            <small v-if="!canMark">{{ !optical ? '请切换至真彩色或近红外假彩色。' : waitingForMap ? '影像加载完成后可选样。' : '请在「范围与影像」确认本年影像。' }}</small>
             <div class="pair">
               <select aria-label="样本地类" v-model="code">
                 <option v-for="c in plan.classes" :value="c.code">{{ c.name }}</option></select
@@ -845,6 +1055,7 @@ onUnmounted(() => {
               <button
                 v-for="(v, k) in { pan: '平移', point: '点样本', polygon: '面样本' }"
                 :aria-pressed="k === tool"
+                :disabled="k !== 'pan' && !canMark"
                 @click="tool = k"
               >
                 {{ v }}
@@ -860,7 +1071,7 @@ onUnmounted(() => {
               </button>
             </div>
             <div v-if="selected" class="cloud-actions">
-              <button class="primary" @click="commit(selected.geometry, true)">保存并复核</button>
+              <button class="primary" :disabled="!canMark" @click="commit(selected.geometry, true)">保存并复核</button>
               <button
                 @click="() => {
                   picked = -1
@@ -897,13 +1108,14 @@ onUnmounted(() => {
                 <option v-for="v in plan.periods" :value="v.year">{{ v.year }}</option></select
               ><button @click="reuse">复制到本年并逐个复核</button>
             </div>
-            <h3>标注备份与云端同步</h3>
+            <h3>{{ local ? '标注备份' : '标注备份与云端同步' }}</h3>
             <div class="cloud-actions">
               <button @click="jsonFile({ samples: plan.samples, classes: plan.classes }, '地类样本')">
                 导出样本</button
               ><button @click="$refs.samples.click()">导入样本</button>
               <input ref="samples" type="file" hidden @change="importDoc($event, 'samples')" />
             </div>
+            <template v-if="!local">
             <input v-model.trim="asset" :placeholder="'projects/' + state.project + '/assets/samples'" />
             <div class="cloud-actions">
               <button :disabled="!online || !asset" @click="saveAsset">保存为新资产</button
@@ -914,9 +1126,10 @@ onUnmounted(() => {
                 从资产加载
               </button>
             </div>
+            </template>
           </template>
           <template v-if="tab === 2">
-            <h3>{{ year }} 年 · 云端模型</h3>
+            <h3>{{ year }} 年 · 监督分类模型</h3>
             <p>训练波段 · {{ scene?.result.bands.join(' / ') || '请先预览本年影像' }}</p>
             <label
               >分类器<select v-model="p.algorithm">
@@ -935,7 +1148,7 @@ onUnmounted(() => {
             <label v-if="p.algorithm === 'SVM'"
               >惩罚系数 C<input type="number" v-model.number="p.cost"
             /></label>
-            <button class="primary" :disabled="!visibleScene" @click="run('validate')">
+            <button class="primary" :disabled="!canMark" @click="run('validate')">
               训练并验证本年
             </button>
             <p>请根据混淆矩阵人工判定。可返回标注或影像步骤调整后重训本年。无独立参考标签时仅作功能演示。</p>
@@ -950,11 +1163,15 @@ onUnmounted(() => {
                 验证通过，运行独立测试
               </button>
             </div>
+            <button v-if="local && current('test')" class="primary" @click="localResult ? layer = (layer === 'result' ? 'true' : 'result') : run('export')">
+              {{ layer === 'result' ? '返回真彩色影像' : '查看本年分类图' }}
+            </button>
             <small>独立测试完成后如继续调参，请另行划分全新测试地块。</small>
           </template>
           <template v-if="tab === 3">
-            <h3>确认回传 · {{ state.name }}</h3>
-            <p>
+            <h3>{{ local ? '本机分类' : '确认回传' }} · {{ state.name }}</h3>
+            <p v-if="local">在本机按同一字典逐年生成分类图，保留区内有效像元。0 表示缺测。全部年份完成后自动进入图谱。</p>
+            <p v-else>
               各年采用相同网格和同一字典。类别按下列原值回传，0 为
               NoData，最近邻采样，仅保留中心位于研究区内的有效像元。仅接收分类栅格和记录。
             </p>
@@ -986,7 +1203,7 @@ onUnmounted(() => {
                 保存 TIFF
               </button>
             </div>
-            <p v-if="!ready">需完成每年的独立测试，再回传分类结果。</p>
+            <p v-if="!ready">需完成每年的独立测试，再生成分类结果。</p>
             <button
               class="primary"
               :disabled="
@@ -998,7 +1215,7 @@ onUnmounted(() => {
             >
               确认分类结果并生成图谱
             </button>
-            <p>在「研究工具 → 项目」保存完整 .atlas。断开 GEE 后也可使用已保存的分类图与精度记录。</p>
+            <p>在「研究工具 → 项目」保存完整 .atlas。可离线使用已保存的分类图与精度记录。</p>
           </template>
           <p v-if="state.sync">
             {{ state.sync.path }} · {{ state.sync.state }} {{ state.sync.uri

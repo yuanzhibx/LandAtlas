@@ -6,6 +6,9 @@ import MapSheet from './MapSheet.vue'
 import ProjectInput from './ProjectInput.vue'
 import { localSample, demo } from './raster'
 import Calculation from './Calculation.vue'
+import { researchPack } from './researchPack.js'
+import { download as saveFile } from './analysis.js'
+import ChartBoard from './ChartBoard.vue'
 import AnalysisTable from './AnalysisTable.vue'
 import './land.css'
 import './research.css'
@@ -271,8 +274,12 @@ watch([project, first, last, three, middle, annual, zone, zones], async () => {
 const starting = ref(true)
 const sample = shallowRef(null)
 async function startAtlas() {
+  const query = new URLSearchParams(location.search)
+  const region = ['laiwu', 'gangcheng'].find(key => query.get(key) === '1') || ''
+  const direct = query.get('gee') === '1' || !!region
   try {
-    sample.value = await localSample()
+    // 直达链接共用导入页的分类入口，跳过无关的首页样区。
+    if (!direct) sample.value = await localSample()
     if (sample.value) openProject(demo(sample.value))
   } catch (e) {
     sample.value = null
@@ -280,10 +287,9 @@ async function startAtlas() {
   } finally {
     starting.value = false
   }
-  if (new URLSearchParams(location.search).get('gee') === '1') {
+  if (direct) {
     await nextTick()
-    if (project.value) showImport()
-    importPanel.value?.openCloud()
+    importPanel.value?.openCloud(region)
   }
 }
 startAtlas()
@@ -424,6 +430,32 @@ const totals = {
 }
 const paths = ['AAA', 'ABB', 'AAB', 'ABA', 'ABC']
 const chosenRow = computed(() => rows.value.some((row) => row.key === focus.value))
+const packageDialog=ref(), packing=ref(false), status=ref(''), packError=ref('')
+let cancelled=false
+async function exportPackage(){
+  if(!chartReady.value || packing.value) return
+  exportMenu.value.open=false
+  const snapshot={region:region.value,years:[first.value,last.value],frame:frame.value,classes:classes.value,
+    styles:plain(settings.value.styles),unit:settings.value.unit,area:area.value,source:project.value.source,version}
+  cancelled=false
+  packing.value=true
+  packError.value=''
+  status.value='正在准备数据'
+  packageDialog.value.showModal()
+  try{
+    const archive=await researchPack(snapshot,file=>{
+      if(cancelled) throw Error('已取消')
+      status.value=file
+    })
+    if(!cancelled)saveFile(archive,[snapshot.region,...snapshot.years,'科研成果包'].join('_')+'.zip')
+    packageDialog.value.close()
+  }catch(e){
+    if(cancelled) packageDialog.value.close()
+    else packError.value=e.message||'生成失败，请缩小研究区后重试。'
+  }finally{packing.value=false}
+}
+const charts=ref()
+const chartReady=computed(()=>canExport.value && !annual.value && !three.value && result.value?.total>0)
 const canExport = computed(() => Boolean(frame.value && !busy.value))
 watch([mode, project, busy, focus, start], () => {
   if (exportMenu.value) exportMenu.value.open = false
@@ -464,6 +496,7 @@ function download(type) {
         </button>
       </nav>
       <div v-if="project" class="actions">
+        <button :disabled="!chartReady" :title="chartReady?'四图总览':'请选择有共同有效面积的两期转移或涨落势图谱'" @click="charts.open()">图表<span>总览</span></button>
         <button class="research-open" aria-label="研究工具" :disabled="!canExport" @click="openLab('过程')">
           研究<span>工具</span>
         </button>
@@ -480,6 +513,10 @@ function download(type) {
             <AtlasIcon name="down" :size="14" />
           </summary>
           <div class="menu">
+            <button style="background:#d6f5ea;color:#104a40" :disabled="!chartReady || packing" @click="exportPackage">一键导出科研成果包<small>ZIP</small></button>
+            <p v-if="!chartReady">四图和成果包请切换至两期转移或涨落势图谱。</p>
+            <p v-else>两期全区成果含地图、图表、Excel、CSV 和栅格，保留分区筛选。</p>
+            <button :disabled="!chartReady" @click="exportMenu.open=false;charts.open()">四图总览与单图<small>PNG / SVG</small></button>
             <button :disabled="!canExport || legend.length > 100" @click="download('map')">
               <AtlasIcon name="image" />
               研究区全图
@@ -488,7 +525,7 @@ function download(type) {
             <p v-if="frame && legend.length > 100">图例超过 100 项，请先高亮一项再导出。</p>
             <button :disabled="!canExport" @click="download('list')">
               <AtlasIcon name="file" />
-              完整统计表
+              当前图层统计表
               <small>CSV</small>
             </button>
             <button v-if="chosenRow" :disabled="!canExport" @click="download('filtered')">
@@ -497,7 +534,7 @@ function download(type) {
               <small>CSV</small>
             </button>
             <button :disabled="!canExport" @click="saveRaster">当前图层 <small>GeoTIFF</small></button>
-            <button v-if="project?.meta?.cloud?.records?.length" @click="exportMenu.open = false; resultsOpen = true">
+            <button v-if="project?.meta?.cloud?.records?.length && !project.meta.cloud.local" @click="exportMenu.open = false; resultsOpen = true">
               分类成果地图 <small>GeoServer</small>
             </button>
             <button :disabled="!canExport" @click="openLab('制图')">图例、尺寸与组合图</button>
@@ -697,6 +734,7 @@ function download(type) {
         :region="region" :mode="mode" :unit="settings.unit" :area="area" :total="denominator"
         :changed="changed" :selected="selected" :first-row="rows.find(row => row.count)"
         :start-class="three && start >= 0 ? classes[start].name : ''" :clcd="project.clcd" :format-area="unit" />
+      <ChartBoard v-if="chartReady" ref="charts" :result="result" :classes="classes" :area="area" :unit="settings.unit" :styles="settings.styles" :years="[first,last]" :region="region"/>
       <AnalysisTable
         v-if="frame"
         ref="table"
@@ -727,6 +765,14 @@ function download(type) {
     <ResultMap v-if="resultsOpen && project?.meta?.cloud" :cloud="project.meta.cloud"
       :initial-year="last" @close="resultsOpen = false" />
 
+    <dialog ref="packageDialog" class="land-dialog" @cancel.prevent="packing ? cancelled=true : packageDialog.close()">
+      <h2>{{packError?'生成失败':'正在生成科研成果包'}}</h2>
+      <p>{{region}} · {{first}} — {{last}}</p>
+      <progress v-if="packing" style="width:100%"></progress>
+      <p aria-live="polite">{{packError || (cancelled?'正在取消…':status)}}</p>
+      <button v-if="packing" @click="cancelled=true">取消导出</button>
+      <button v-else @click="packageDialog.close()">关闭</button>
+    </dialog>
     <dialog ref="about" class="land-dialog about">
       <div class="split">
         <h2>土地利用变化图谱</h2>

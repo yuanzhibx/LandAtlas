@@ -285,6 +285,12 @@ def evaluate(plan, p, g, items, labels, testing):
     )
     values = metrics.getInfo()
     matrix = np.array(values["matrix"], dtype=int)
+    return report(p, labels, matrix, values["accuracy"], values["kappa"],
+                  [counts["train"].get(str(i), 0) for i in range(len(matrix))], counts["counts"]), result
+
+
+def report(p, labels, matrix, accuracy, kappa, training, pixels):
+    # 本机和 GEE 统一使用行参考、列预测的混淆矩阵，保留类别字典顺序。
     rows = matrix.sum(axis=1)
     cols = matrix.sum(axis=0)
 
@@ -293,17 +299,17 @@ def evaluate(plan, p, g, items, labels, testing):
     return dict(
         year=p.year,
         matrix=matrix.tolist(),
-        oa=values["accuracy"],
-        kappa=values["kappa"],
+        oa=accuracy,
+        kappa=kappa,
         n=int(rows.sum()),
         rows=rows.tolist(),
         cols=cols.tolist(),
         pa=[float(matrix[i, i] / n) if n else None for i, n in enumerate(rows)],
         ua=[float(matrix[i, i] / n) if n else None for i, n in enumerate(cols)],
-        training=[counts["train"].get(str(i), 0) for i in range(len(rows))],
+        training=training,
         labels=dict(Counter(s.role for s in labels)),
-        pixels=counts["counts"],
-    ), result
+        pixels=pixels,
+    )
 
 
 def block(image, g, x, y, w, h):

@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event, RLock
 from typing import Literal
 
-from . import engine
+from . import engine, gangcheng
 from .schema import Issue, Model, Plan, check_labels, grid, require
 
 FINAL = {"成功", "失败", "已取消"}
@@ -133,8 +133,9 @@ class Jobs:
         return json.loads((self.root / (key + ".json")).read_text())
 
     def submit(self, t, project, retry=None):
-        require(t.confirmed, "请先确认向 GEE 提交的范围。")
-        g = grid(t.plan)
+        require(t.confirmed, "请先确认任务范围。")
+        region = gangcheng.PROJECTS.get(project)
+        g = gangcheng.check_plan(t.plan, region) if region else grid(t.plan)
         selected(t.plan, t.year)
         source = {}
         if t.stage != "preview":
@@ -170,6 +171,11 @@ class Jobs:
             flag = Event()
             self.running[job["id"]] = flag
             self.update(job)
+        # 本机预览只核对本机文件头，在当前请求线程读取，不排在整区分类或 GEE 任务后面。
+        # 训练、测试与输出仍逐年串行，保持独立测试地块的检查顺序。
+        if region and t.stage == "preview":
+            self.execute(job, t, flag)
+        else:
             self.pool.submit(self.execute, job, t, flag)
         return job["id"]
 
@@ -191,7 +197,27 @@ class Jobs:
 
         try:
             progress("运行")
-            if t.stage == "preview":
+            region = gangcheng.PROJECTS.get(job["project"])
+            # 课堂练习和 GEE 项目的测试地块分别登记，各自防止重复使用。
+            spent = []
+            if t.stage == "test":
+                for f in self.root.glob("*.json"):
+                    old = json.loads(f.read_text())
+                    if (
+                        old["year"] == t.year
+                        and gangcheng.PROJECTS.get(old["project"]) == region
+                        and old["stage"] in ("validate", "test")
+                        and old["state"] == "成功"
+                    ):
+                        spent.extend(
+                            s
+                            for s in old["plan"]["samples"]
+                            if s["year"] == t.year
+                            and (old["stage"] == "test" or s["role"] != "test")
+                        )
+            if region:
+                result = gangcheng.execute(t, g, p, result, key, self.root, progress, spent, region)
+            elif t.stage == "preview":
                 items = engine.scenes(plan, p)
                 image, count = engine.composite(plan, p, g, items)
                 result.update(
@@ -202,21 +228,6 @@ class Jobs:
                     preview=key,
                 )
             elif t.stage in ("validate", "test"):
-                spent = []
-                if t.stage == "test":
-                    for f in self.root.glob("*.json"):
-                        old = json.loads(f.read_text())
-                        if (
-                            old["year"] == t.year
-                            and old["stage"] in ("validate", "test")
-                            and old["state"] == "成功"
-                        ):
-                            spent.extend(
-                                s
-                                for s in old["plan"]["samples"]
-                                if s["year"] == t.year
-                                and (old["stage"] == "test" or s["role"] != "test")
-                            )
                 labels = check_labels(plan, t.year, g, t.stage, spent)
                 report, _ = engine.evaluate(
                     plan, p, g, result["items"], labels, t.stage == "test"
@@ -239,8 +250,11 @@ class Jobs:
                 require(not flag.is_set(), "用户取消")
                 self.update(job, state="成功", result=result, detail="")
         except Exception as e:
+            detail = message(e)
+            if job["project"] in gangcheng.PROJECTS and not isinstance(e, Issue):
+                detail = "本机计算失败，请检查所选区影像、磁盘空间和本地分类依赖。"
             self.update(
-                job, state="已取消" if flag.is_set() else "失败", detail=message(e)
+                job, state="已取消" if flag.is_set() else "失败", detail=detail
             )
         finally:
             with self.lock:

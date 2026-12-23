@@ -1,0 +1,53 @@
+name: LandAtlas v3.4.0 release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-v3.4.0.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'yuanzhibx/LandAtlas'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test and build
+        working-directory: frontend
+        run: |
+          test "$(node -p 'require("./package.json").version')" = 3.4.0
+          npm ci --ignore-scripts
+          npm test
+          npm run build
+      - name: Package tracked sources and compiled front end
+        run: |
+          mkdir LandAtlas-v3.4.0
+          git archive HEAD -- README.md CHANGELOG.md backend docs frontend *.command | tar -x -C LandAtlas-v3.4.0
+          cp -R frontend/dist-v3 LandAtlas-v3.4.0/frontend/
+          zip -qr LandAtlas-v3.4.0.zip LandAtlas-v3.4.0
+          sed -n '5,$p' CHANGELOG.md > notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: landatlas-release
+          path: |
+            LandAtlas-v3.4.0.zip
+            notes.md
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: landatlas-release
+      - name: Publish v3.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v3.4.0 LandAtlas-v3.4.0.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "LandAtlas V3.4.0 · 科研制图与成果批量导出" --notes-file notes.md

@@ -1,18 +1,30 @@
-# LandAtlas V3.3.0 · 土地利用变化图谱
+# LandAtlas V3.4.0 · 土地利用变化图谱
 
-[下载 LandAtlas v3.3.0](https://github.com/yuanzhibx/LandAtlas/releases/download/v3.3.0/LandAtlas-v3.3.0.zip) · [发行说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v3.3.0) · [启动与 GEE 授权](docs/GEE使用说明.md)
+[V3.4.0 更新日志](CHANGELOG.md) · [全部发行版](https://github.com/yuanzhibx/LandAtlas/releases) · [下载上一版 v3.3.0](https://github.com/yuanzhibx/LandAtlas/releases/download/v3.3.0/LandAtlas-v3.3.0.zip) · [上一版发行说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v3.3.0) · [启动与 GEE 授权](docs/GEE使用说明.md)
 
 ### 快速开始
 
-1. 下载并解压 `LandAtlas-v3.3.0.zip`，安装 Python 3.12。此包已包含构建好的前端，无需安装 Node.js。GitHub 自动生成的 Source code 需按下文「开发与构建」安装。
+1. 安装 Python 3.12。使用 V3.4.0 源码时，先按下文「开发与构建」安装依赖并编译前端。使用预构建发行包时可跳过前端编译。
 2. 在 macOS 双击 [启动LandAtlas.command](启动LandAtlas.command)。首次启动需联网安装 Python 依赖。其他系统可按[手动启动说明](docs/GEE使用说明.md)操作。
 3. 打开 [LandAtlas 本机版](http://127.0.0.1:8765/)。本机已备好鲁北滨海平原数据时，默认显示 2000—2025 年转移图谱，点击右上角「导入数据」可切换项目。未配备样区数据时，进入导入页，可点击「体验模拟示例」。仅在线分类需要自己的 Google 账号和已开通 Earth Engine 的项目。
 
 **已有分类成果** 可离线导入分类栅格和旧版项目，继续使用转移矩阵、多期演变、分区统计和制图工具。**GEE 在线分类** 提供逐年影像筛选、地图标注、训练与验证、独立测试、分类栅格自动交接。原「影像监督分类」保留为本地兼容入口。GEE 预览和标注使用 OpenLayers，已验证的分类成果可按年发布到本机 GeoServer 并以 WMS 查看。
 
-V3.3.0 在本机运行，使用浏览器操作。发布包不含个人授权、任务记录、真实样本或研究栅格。原在线演示及单文件版仍为 V2.4.0。
+V3.4.0 在本机运行，使用浏览器操作。发布包不含个人授权、任务记录、真实样本或研究栅格。原在线演示及单文件版仍为 V2.4.0。
 
 [在线使用 V2.4.0](https://yuanzhibx.github.io/atlas/) · [下载 V2.4.0 单文件离线版](https://github.com/yuanzhibx/LandAtlas/releases/download/v2.4.0/LandAtlas-v2.4.0.html) · [版本说明](https://github.com/yuanzhibx/LandAtlas/releases/tag/v2.4.0)
+
+## LandAtlas V3.4.0 · 科研制图与成果批量导出
+
+- 选择「转移图谱」或「涨落势图谱」及两个年份，打开「图表总览」查看桑基图、热力图、弦图和土地利用结构图。支持单图与组合图导出。
+- 「导出 → 一键导出科研成果包」生成专题地图、统计图、Excel、CSV、GeoTIFF 和参数说明。成果按所选分区内两期共同有效范围计算，不受高亮和缩放影响。
+- 钢城区和莱芜区可使用预先配置的影像在本机分类，新增样本检查、分区草稿恢复与同年卫星概览。详见[完整更新日志](CHANGELOG.md)。
+
+## 当前工作区的在线分类
+
+点击「导入数据 → GEE 在线分类」，在研究区选择「山东省 → 济南市 → 莱芜区」或「钢城区」。单选莱芜区读取 2020 和 2025 两期影像，钢城区读取 2020 至 2025 六期影像。影像均为预先合成的 Sentinel-2 数据，标注、分类和制图由本机完成，两个区分别保存。其余区县、全市与多区组合使用 GEE。课前可在「标注样本」点击「课前检查样本」，再点顶部「备份草稿」。
+
+在其他地区，使用「省 → 市 → 区县」选区，市或区县选择「全部」可处理上一级范围。非行政范围可从同一位置展开「自定义边界」。选好年度影像后点「下一步 · 标注样本」。同年 Landsat 概览用于定位，标注在所选日期的 GEE 影像上进行。离线练习和按选区分析已有 CLCD 的入口在「导入数据 → 本机课堂数据」。详见[操作说明](docs/GEE使用说明.md#本机课堂演示)。
 
 ## V3.3.0 更新内容
 

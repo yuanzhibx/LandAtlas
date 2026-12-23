@@ -14,10 +14,11 @@ export const sensors = {
   S2: [2017, 2099],
   asset: [1, 9999],
 }
+// 与后端 engine.INDEX 的波段顺序一致，分子为前一项减后一项。
 export const formula = {
-  NDVI: '(nir − red) / (nir + red)',
-  NDWI: '(green − nir) / (green + nir)',
-  NDBI: '(swir1 − nir) / (swir1 + nir)',
+  NDVI: ['归一化植被指数', 'NIR', 'Red'],
+  NDWI: ['归一化水体指数', 'Green', 'NIR'],
+  NDBI: ['归一化建筑指数', 'SWIR1', 'NIR'],
 }
 export function period(year) {
   return {
@@ -38,18 +39,7 @@ export function period(year) {
 }
 export function initial() {
   return {
-    area: {
-      type: 'Polygon',
-      coordinates: [
-        [
-          [117.762, 37.976],
-          [117.798, 37.976],
-          [117.798, 38.002],
-          [117.762, 38.002],
-          [117.762, 37.976],
-        ],
-      ],
-    },
+    area: null,
     epsg: 32650,
     scale: 30,
     periods: [period(2020), period(2025)],
@@ -138,17 +128,19 @@ export async function handoff(plan, runs, name, fetchFile = api) {
     files.push({ year, file })
     records.push({ year, grid, project, task: id, ...result })
   }
+  const local = ['local:gangcheng', 'local:laiwu'].includes(records[0].project)
+  if (records.some(r => r.project !== records[0].project)) throw Error('各年分类成果来自不同项目，请检查研究区。')
   return {
     files,
     meta: {
       name: name.trim(),
-      source: 'Google Earth Engine · 监督分类',
+      source: local ? name.trim() + ' · Sentinel-2 · 4 至 6 月中位数合成 · 10 米 · 本机监督分类' : 'Google Earth Engine · 监督分类',
       complete: true,
       raw: false,
       clcd: false,
       classes: plan.classes.map((c) => ({ ...c, mapping: String(c.code) })),
       samples: [],
-      cloud: plain({ version, plan, records, noData: 0 }),
+      cloud: plain({ version, plan, records, noData: 0, ...(local ? { local: true } : {}) }),
     },
   }
 }
