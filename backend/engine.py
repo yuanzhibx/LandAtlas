@@ -244,6 +244,7 @@ def train(plan, p, g, image, labels, testing):
         "SVM": lambda: ee.Classifier.libsvm(kernelType="LINEAR", cost=p.cost),
     }[p.algorithm]()
     model = model.train(training, "target", BANDS + p.features)
+    # 验证和独立测试分别用各自留出的样本计算精度，两组样本都不参加上面的模型拟合。
     target = values.filter(ee.Filter.eq("role", "test" if testing else "valid"))
     cm = target.classify(model).errorMatrix(
         "target", "classification", ee.List.sequence(0, len(codes) - 1)
@@ -265,6 +266,7 @@ def train(plan, p, g, image, labels, testing):
             "ua": cm.consumersAccuracy(),
         }
     )
+    # 模型输出从 0 开始的类别索引。先还原为项目地类编码，再将缺测像元填为 0，避免与第一类混淆。
     classified = (
         image.classify(model)
         .remap(list(range(len(codes))), codes)

@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="540" viewBox="0 0 1280 540" font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="#161d24">
+  <title>LandAtlas · 土地利用变化图谱</title>
+  <desc>导入已有分类栅格或对遥感影像分类，分析土地利用变化并导出地图、图表和栅格。</desc>
+  <style>
+    #compact { display: none }
+    @media (max-width: 620px) {
+      #compact { display: inline }
+      #wide { display: none }
+    }
+  </style>
+  <g id="wide">
+  <rect width="1280" height="540" fill="#f6f7f4"/>
+  <path d="M40 0v540M824 0v540M1240 0v540M0 146h1280M0 418h1280" stroke="#d9ddd9"/>
+  <rect x="66" y="36" width="88" height="88" rx="20" fill="#132e3a"/>
+  <g id="logo" transform="translate(76 47) scale(.67)">
+    <path fill="#A6EFDA" d="M3 13 22 6V69L3 89Z"/>
+  <path fill="#1FBC97" d="M3 89 22 69H43L32 89Z"/>
+  <path fill="#59CAFF" d="M32 89 64 14 75 36 53 89Z"/>
+  <path fill="#A6EFDA" d="M64 14 83 21 99 89H79Z"/>
+  <path fill="#FFCA68" d="M60 89 69 69 73 89Z"/>
+  </g>
+  <text x="177" y="81" font-size="50" font-weight="700" letter-spacing="-1.6">LandAtlas</text>
+  <text x="179" y="113" font-size="21" fill="#596674" letter-spacing="2">土地利用变化图谱</text>
+  <g id="map" transform="translate(596 14) scale(.37)" fill="none">
+    <defs>
+    <clipPath id="sheet"><path d="m10 125 240-120 240 120-240 120z"/></clipPath>
+    <pattern id="plots" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="matrix(1 .5 -1 .5 0 0)">
+      <path d="M0 0h18v18" stroke="#fffff6" stroke-width="2" opacity=".9"/>
+    </pattern>
+    <path id="outline" d="m10 125 240-120 240 120-240 120z"/>
+    <path id="stream" d="M68 62c-3 61 142 10 160 68s131-9 167 54"/>
+  </defs>
+  <g stroke="#fff" stroke-width="4" stroke-linejoin="round">
+    <use href="#outline" y="76" fill="#1b4757"/>
+    <use href="#outline" y="66" fill="#216475"/>
+    <use href="#outline" y="66" fill="url(#plots)"/>
+    <use href="#outline" y="38" fill="#67ae9c"/>
+    <use href="#outline" y="38" fill="url(#plots)"/>
+  </g>
+  <g clip-path="url(#sheet)">
+    <path fill="#bcdbab" d="M0 0h500v250H0z"/>
+    <path fill="#4c9882" d="M62 9h282l-48 32-32-3-28 14-49 3-59 28H62z"/>
+    <path fill="#20695d" d="m210 0-71 56 16 11 48-24 24 1 46-21 53 8 15-34z"/>
+    <path fill="#f6c268" d="m290 63 52-26 110 55-54 27zM0 82l143 60-69 35H0zM188 209l64-32 86 43-71 39z"/>
+    <path fill="#7bb395" d="m347 143 113-56 76 47-111 59zM32 189l129-64 62 31-110 56z"/>
+    <path fill="#dc8056" d="m125 170 36-18 19 9 15-7 36 18-52 26zM268 113l53-26 54 27-15 7-18-9-38 19z"/>
+    <path fill="url(#plots)" d="M0 73h285l44-46 171 62v176H0z"/>
+    <path d="M53 206 398 33M170 35l283 141M76 104l252 126" stroke="#fffced" stroke-width="4"/>
+    <use href="#stream" stroke="#dff5f1" stroke-width="24"/>
+    <use href="#stream" stroke="#4facc7" stroke-width="17"/>
+    <use href="#stream" transform="translate(233 331) rotate(-75) scale(.7 .55)" stroke="#4facc7" stroke-width="11"/>
+  </g>
+  <use href="#outline" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
+  </g>
+  <path d="M150 200H711" stroke="#bbc5c3" stroke-width="2"/>
+  <path d="M860 177h344M860 383h344" stroke="#ccd3cf"/>
+  <text x="860" y="53" fill="#2862d9" font-size="16" font-weight="700">LandAtlas  /  v3.6.0</text>
+  <text x="859" y="89" font-size="29" font-weight="700">科研成果包</text>
+  <text x="860" y="120" font-size="17" fill="#596674">按年份和分区汇总，一键导出 ZIP</text>
+  <g transform="translate(66 0)">
+    <circle cx="83" cy="200" r="8" fill="#3666ed"/>
+    <rect y="228" width="168" height="120" rx="6" fill="#fff" stroke="#cbd2cf"/>
+    <rect y="228" width="168" height="7" rx="3" fill="#3666ed"/>
+    <text x="17" y="271" font-size="20" font-weight="700">数据准备</text>
+    <g fill="#53606c" font-size="16"><text x="17" y="301">分类栅格</text><text x="17" y="327">多波段影像</text></g>
+  </g>
+  <circle cx="868" cy="208" r="5" fill="#3666ed"/>
+  <text x="889" y="215" font-size="18" font-weight="600">转移图谱与涨落势图谱</text>
+  <g transform="translate(253 0)">
+    <circle cx="83" cy="200" r="8" fill="#23a6a5"/>
+    <rect y="228" width="168" height="120" rx="6" fill="#fff" stroke="#cbd2cf"/>
+    <rect y="228" width="168" height="7" rx="3" fill="#23a6a5"/>
+    <text x="17" y="271" font-size="20" font-weight="700">影像分类</text>
+    <g fill="#53606c" font-size="16"><text x="17" y="301">本机监督分类</text><text x="17" y="327">GEE 云端分类</text></g>
+  </g>
+  <circle cx="868" cy="256" r="5" fill="#23a6a5"/>
+  <text x="889" y="263" font-size="18" font-weight="600">六图总览、单图与转移排名</text>
+  <g transform="translate(440 0)">
+    <circle cx="83" cy="200" r="8" fill="#e87553"/>
+    <rect y="228" width="168" height="120" rx="6" fill="#fff" stroke="#cbd2cf"/>
+    <rect y="228" width="168" height="7" rx="3" fill="#e87553"/>
+    <text x="17" y="271" font-size="20" font-weight="700">变化分析</text>
+    <g fill="#53606c" font-size="16"><text x="17" y="301">两期转移矩阵</text><text x="17" y="327">地类面积时序</text></g>
+  </g>
+  <circle cx="868" cy="304" r="5" fill="#e87553"/>
+  <text x="889" y="311" font-size="18" font-weight="600">面积时序表与转移矩阵</text>
+  <g transform="translate(627 0)">
+    <circle cx="83" cy="200" r="8" fill="#4a9961"/>
+    <rect y="228" width="168" height="120" rx="6" fill="#fff" stroke="#cbd2cf"/>
+    <rect y="228" width="168" height="7" rx="3" fill="#4a9961"/>
+    <text x="17" y="271" font-size="20" font-weight="700">制图导出</text>
+    <g fill="#53606c" font-size="16"><text x="17" y="301">专题地图</text><text x="17" y="327">六图总览</text></g>
+  </g>
+  <circle cx="868" cy="352" r="5" fill="#4a9961"/>
+  <text x="889" y="359" font-size="18" font-weight="600">GeoTIFF 栅格与分析参数</text>
+  <text x="66" y="391" font-size="17" fill="#53606c">已有分类图可直接分析。使用遥感影像时，先标注样本并逐年分类。</text>
+  <text x="66" y="489" font-weight="700" font-size="17">yuanzhibx</text>
+  <text x="173" y="489" font-size="17" fill="#596674">github.com/yuanzhibx/LandAtlas</text>
+  <rect x="860" y="411" width="344" height="62" rx="7" fill="#142d39"/>
+  <text x="884" y="449" fill="#fff" font-size="19" font-weight="700">下载 LandAtlas 本机版</text>
+  <path d="M1159 435l12 7-12 7" fill="none" stroke="white" stroke-linecap="round" stroke-width="2.4"/>
+  <text x="1204" y="506" fill="#596674" font-size="15" text-anchor="end">v3.6.0</text>
+  </g>
+  <g id="compact">
+    <rect width="1280" height="540" fill="#f6f7f4"/>
+    <path d="M40 0v540M1240 0v540M0 276h1280" stroke="#d9ddd9" stroke-width="3"/>
+    <rect x="88" y="58" width="167" height="167" rx="38" fill="#142d39"/>
+    <use href="#logo" transform="translate(-48 -36) scale(2)"/>
+    <text x="298" y="140" font-size="95" font-weight="700" letter-spacing="-3">LandAtlas</text>
+    <text x="304" y="211" font-size="47" fill="#53606c">土地利用变化图谱</text>
+    <use href="#map" transform="translate(-330 -3) scale(1.95)"/>
+    <path d="M214 341h852" stroke="#bbc5c3" stroke-width="6"/>
+    <g font-size="46" font-weight="600" text-anchor="middle">
+      <circle cx="214" cy="341" r="21" fill="#3666ed"/><text x="214" y="457">数据准备</text>
+      <circle cx="498" cy="341" r="21" fill="#23a6a5"/><text x="498" y="457">影像分类</text>
+      <circle cx="782" cy="341" r="21" fill="#e87553"/><text x="782" y="457">变化分析</text>
+      <circle cx="1066" cy="341" r="21" fill="#4a9961"/><text x="1066" y="457">制图导出</text>
+    </g>
+  </g>
+</svg>

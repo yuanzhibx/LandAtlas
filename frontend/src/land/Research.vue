@@ -27,7 +27,7 @@ const p = defineProps([
   'focus',
   'start',
 ])
-const emit = defineEmits(['scope', 'change', 'zones', 'raster'])
+const emit = defineEmits(['scope', 'change', 'zones', 'raster', 'about'])
 const comparison = ref()
 const dialog = ref(),
   tab = ref('过程'),
@@ -651,6 +651,7 @@ function save() {
         <div class="bar">
           <button class="primary" @click="save">下载完整项目</button
           ><button @click="provenance">数据来源与参数</button>
+          <button @click="emit('about')">关于软件</button>
         </div>
         <Accuracy v-for="record in project.meta?.cloud?.records" :key="record.year" :record="record" :classes="classes"/>
         <Report v-if="project.reports?.length" :reports="project.reports" :classes="classes" />

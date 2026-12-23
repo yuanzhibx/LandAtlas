@@ -20,7 +20,8 @@ const summaries = computed(() =>
           }
         })
       )
-      return { r, confusion, title: k === 'test' ? '独立测试' : '验证' }
+      const title = k === 'validate' ? '验证' : r.classroom ? '课堂测试' : '独立测试'
+      return { r, confusion, title }
     })
     .filter(Boolean)
 )
@@ -33,6 +34,7 @@ function save(s) {
 <template>
   <section class="cloud-report" v-for="s in summaries">
     <h3>{{ s.r.year }} 年 · {{ s.title }}</h3>
+    <p v-if="s.r.classroom">莱芜区 · GEE 预合成影像，本机分类。</p>
     <p>总体精度 {{ pct(s.r.oa) }} · Kappa {{ s.r.kappa?.toFixed(4) ?? '—' }} · {{ s.r.n }} 个像元</p>
     <div class="sheet-scroll">
       <table>

@@ -9,6 +9,7 @@ import Calculation from './Calculation.vue'
 import { researchPack } from './researchPack.js'
 import { download as saveFile } from './analysis.js'
 import ChartBoard from './ChartBoard.vue'
+import { useChartTrend } from './useChartTrend.js'
 import AnalysisTable from './AnalysisTable.vue'
 import './land.css'
 import './research.css'
@@ -183,6 +184,7 @@ function openProject(value) {
   middle.value = value.years[Math.floor((value.years.length - 1) / 2)]
   focus.value = null
   start.value = -1
+  // 旧项目可能已删减年份。保存的视图通过校验后，才覆盖上面默认的首末两期。
   if (cfg.view && Object.hasOwn(modes, cfg.view.mode)) {
     const view = cfg.view
     if (
@@ -245,6 +247,7 @@ watch([project, settings, zone, first, middle, last, mode, start], async () => {
   }
 })
 watch([project, first, last, three, middle, annual, zone, zones], async () => {
+  // 快速切换年份或分区时，旧请求可能晚于新请求返回。每次加载后核对编号，避免旧结果覆盖当前视图。
   const id = ++request
   const p = project.value
   const [from, to, mid] = [
@@ -259,6 +262,7 @@ watch([project, first, last, three, middle, annual, zone, zones], async () => {
   try {
     const a = await p.load(from)
     if (id !== request) return
+    // 单年视图让首末期共用同一份栅格，这样可直接用转移矩阵的列合计表示当年各地类数量。
     const b = from === to ? a : await p.load(to)
     if (id !== request) return
     const m = mid == null ? null : await p.load(mid)
@@ -345,6 +349,7 @@ const selected = computed(() => {
   return item
 })
 const count = computed(() => rows.value.reduce((sum, x) => sum + x.count, 0))
+// 三期模式只统计三期均有效且符合初期地类筛选的像元。两期模式的分母还包括保持不变的像元。
 const denominator = computed(() => (three.value ? count.value : result.value.total))
 const changed = computed(() =>
   three.value ? count.value - rows.value[0].count : annual.value ? count.value : result.value.changed,
@@ -442,6 +447,7 @@ let cancelled=false
 async function exportPackage(){
   if(!chartReady.value || packing.value) return
   exportMenu.value.open=false
+  // 打包前固定年份、分析结果和制图设置，让异步生成的地图、图表和表格使用同一组数据。
   const snapshot={region:region.value,years:[first.value,last.value],frame:frame.value,classes:classes.value,
     styles:plain(settings.value.styles),unit:settings.value.unit,area:area.value,source:project.value.source,version}
   cancelled=false
@@ -450,6 +456,17 @@ async function exportPackage(){
   status.value='正在准备数据'
   packageDialog.value.showModal()
   try{
+    const { trend, selected } = chartOptions.value
+    snapshot.selected = [...selected]
+    if (multiple.value && !trendIssue.value) {
+      try {
+        snapshot.series = await prepareTrend(() => cancelled, label => {status.value = label})
+      } catch (e) {
+        if (cancelled || e.message !== '所选年份没有共同有效像元') throw e
+        snapshot.trendIssue = e.message
+      }
+    } else if (multiple.value) snapshot.trendIssue = trendIssue.value
+    snapshot.trend = trend && !!snapshot.series
     const archive=await researchPack(snapshot,file=>{
       if(cancelled) throw Error('已取消')
       status.value=file
@@ -462,18 +479,28 @@ async function exportPackage(){
   }finally{packing.value=false}
 }
 const chartPage = ref(false)
+const chartBoard = ref()
 const chartReady=computed(()=>canExport.value && !annual.value && !three.value && result.value?.total>0)
 const canExport = computed(() => Boolean(frame.value && !busy.value))
+const {selected: trendClasses, ranking, multiple, trend, options: chartOptions, prepare: prepareTrend, issue: trendIssue} =
+  useChartTrend(project, frame, first, last, chartPage, chartReady, zone, zones)
+const trendMenu = ref()
+const className = i => settings.value.styles['class-'+i]?.name || classes.value[i]?.name
+function dismissTrendMenu(event) {
+  if (!trendMenu.value?.contains(event.target)) trendMenu.value?.removeAttribute('open')
+}
 watch([chartPage, mode, project, busy, focus, start], () => {
   if (exportMenu.value) exportMenu.value.open = false
 })
 function closeExport(e) {
+  dismissTrendMenu(e)
   if (!exportMenu.value?.contains(e.target)) exportMenu.value?.removeAttribute('open')
 }
 function download(type) {
   exportMenu.value.open = false
   if (!canExport.value) return
-  if (type === 'map') map.value.save().catch((e) => window.alert(e.message))
+  if (type === 'svg' || type === 'png') chartBoard.value?.download(type)
+  else if (type === 'map') map.value.save().catch((e) => window.alert(e.message))
   else exportList(type === 'filtered')
 }
 </script>
@@ -485,10 +512,10 @@ function download(type) {
     @keydown.esc="exportMenu?.removeAttribute('open')"
   >
     <header class="land-top">
-      <button class="brand" aria-label="关于土地利用变化图谱" title="关于软件" @click="about.showModal()">
-        <img :src="logo" width="34" height="34" alt="" />
-        土地利用变化图谱
-      </button>
+      <a class="brand" href="#home" aria-label="LandAtlas，返回封面" title="返回封面">
+        <img :src="logo" width="36" height="36" alt="" />
+        <span>LandAtlas</span>
+      </a>
       <nav v-if="project" class="modes" aria-label="图谱分析">
         <button
           v-for="(name, k) in navigation"
@@ -519,10 +546,14 @@ function download(type) {
             <AtlasIcon name="down" :size="14" />
           </summary>
           <div class="menu">
-            <button style="background:#d6f5ea;color:#104a40" :disabled="!chartReady || packing" @click="exportPackage">一键导出科研成果包<small>ZIP</small></button>
-            <p v-if="!chartReady">四图和成果包请切换至两期转移或涨落势图谱。</p>
-            <p v-else>两期全区成果含地图、图表、Excel、CSV 和栅格，保留分区筛选。</p>
-            <button :disabled="!chartReady" @click="exportMenu.open=false;setMode('charts')">四图总览与单图<small>PNG / SVG</small></button>
+            <template v-if="chartPage">
+              <button :disabled="!chartReady" @click="download('svg')"><AtlasIcon name="image" />当前图表<small>SVG</small></button>
+              <button :disabled="!chartReady" @click="download('png')"><AtlasIcon name="image" />当前图表<small>PNG</small></button>
+            </template>
+            <button class="export-package" :disabled="!chartReady || packing" @click="exportPackage">一键导出科研成果包<small>ZIP</small></button>
+            <p v-if="!chartReady">六图和成果包请切换至两期转移或涨落势图谱。</p>
+            <p v-else>按所选分区导出地图、图表、Excel、CSV 和栅格。</p>
+            <button v-if="!chartPage" :disabled="!chartReady" @click="exportMenu.open=false;setMode('charts')">六图总览与单图<small>PNG / SVG</small></button>
             <button :disabled="!canExport || legend.length > 100" @click="download('map')">
               <AtlasIcon name="image" />
               研究区全图
@@ -695,28 +726,18 @@ function download(type) {
             <span>{{ percent(row.count, count) }}</span>
           </button>
         </div>
-        <footer class="info-note">
-          <div v-if="!annual && !three" class="split">
-            <span>
-              <i></i>
-              未变区域
-            </span>
-            <span>{{ unit(result.total - result.changed) }} {{ settings.unit }}</span>
-          </div>
-          <p v-if="annual">占比以该年全部有效面积为分母。</p>
-          <p v-else-if="three">相同字母表示同一地类。占比按所选初期地类在三期均有效的面积计算。</p>
-          <p v-else-if="mode === 'transfer'">贡献率按全部变化面积计算。同一方向跨期保持配色。</p>
-          <p v-else>
-            按{{ mode === 'gain' ? '末期地类汇总新增' : '初期地类汇总减少' }}面积，占比以全部变化面积为分母。
-          </p>
-          <p v-if="project.region">{{ project.region.boundary }} 固定县界 · 未经本地独立验证</p>
-          <p v-else-if="project.clcd">CLCD 九类 · 0 为无数据 · 按有效像元统计</p>
-          <p v-else-if="project.sample">公开分类产品，未经本地独立验证。</p>
+        <footer v-if="!annual && !three" class="split unchanged-area">
+          <span>
+            <i></i>
+            未变区域
+          </span>
+          <span>{{ unit(result.total - result.changed) }} {{ settings.unit }}</span>
         </footer>
       </aside>
       <Research
         v-if="frame"
         ref="lab"
+        @about="about.showModal()"
         :project="project"
         :frame="frame"
         :zones="zones"
@@ -747,8 +768,28 @@ function download(type) {
             <option v-for="z in zones.zones" :key="z.id" :value="z.id">{{ z.name }}</option>
           </select>
           <span>{{ first }} — {{ last }} 年 · {{ settings.unit }}</span>
+          <div v-if="multiple && chartReady" class="trend-controls">
+            <span v-if="trendIssue" role="status">{{ trendIssue }}</span>
+            <details v-if="trend" ref="trendMenu" class="trend-menu" @keydown.esc="trendMenu.removeAttribute('open')">
+              <summary aria-label="选择时序地类">
+                <span>{{ trendClasses.map(className).join('、') }}</span><AtlasIcon name="down" :size="15" />
+              </summary>
+              <div class="trend-list">
+                <small>对比地类（最多 4 类）</small>
+                <label v-for="(item,i) in classes" :key="i">
+                  <input type="checkbox" v-model="trendClasses" :value="i"
+                    :disabled="trendClasses.includes(i) ? trendClasses.length === 1 : trendClasses.length >= 4" />
+                  {{ className(i) }}
+                </label>
+              </div>
+            </details>
+            <div class="segmented" role="group" aria-label="第六张图">
+              <button :aria-pressed="trend" @click="ranking=false">面积时序</button>
+              <button :aria-pressed="ranking" @click="ranking=true">转移排名</button>
+            </div>
+          </div>
         </div>
-        <ChartBoard v-if="chartReady"  :result="result" :classes="classes" :area="area" :unit="settings.unit" :styles="settings.styles" :years="[first,last]" :region="region"/>
+        <ChartBoard v-if="chartReady" ref="chartBoard" :options="chartOptions" :result="result" :classes="classes" :area="area" :unit="settings.unit" :styles="settings.styles" :years="[first,last]" :region="region"/>
         <p v-else role="status">{{ error || '正在计算两期图表…' }}</p>
         <YearStrip :dates="dates" :period="selectedYears" @change="setPeriod" />
       </section>

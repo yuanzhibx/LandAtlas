@@ -120,9 +120,7 @@ defineExpose({
               <button
                 v-if="mode !== 2 && k > 0 && k <= n"
                 :disabled="!value(i, k - 1) || (mode >= 3 && i === k - 1)"
-                :style="{
-                  background: 'rgba(26,150,135,' + shade(i, k - 1) + ')',
-                }"
+                :style="{ '--shade': shade(i, k - 1) * 100 + '%' }"
                 @click="select(i, k - 1)"
               >
                 {{ s }}
@@ -140,3 +138,8 @@ defineExpose({
     <p v-if="mode === 2">综合动态度 {{ combined }}（本式按单向变化总面积 ÷ 两倍共同有效面积 ÷ 年数计算）</p>
   </dialog>
 </template>
+<style scoped>
+.matrix-dialog td button {
+  background: color-mix(in srgb, var(--blue) var(--shade), transparent);
+}
+</style>

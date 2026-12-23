@@ -16,9 +16,6 @@
   place-items: center;
   color: var(--muted);
 }
-.cloud-dialog::backdrop {
-  background: #112f42bb;
-}
 .cloud-shell {
   display: flex;
   flex-direction: column;
@@ -28,18 +25,15 @@
 }
 .cloud-shell > header {
   padding: 12px 22px;
-  background: var(--navy);
-  color: white;
+  background: #fbfdff;
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
 }
 .cloud-shell > header strong {
   font-size: 18px;
 }
-.cloud-shell > header small,
-.cloud-shell > header button {
-  color: var(--mint);
-}
 .cloud-shell > header .sample-switch {
-  color: var(--mint);
+  color: var(--blue);
   padding: 6px 8px;
   text-underline-offset: 3px;
 }
@@ -74,19 +68,23 @@
   background: var(--paper);
 }
 .cloud-shell nav [aria-current] {
-  border-color: var(--sea);
-  color: var(--sea);
+  border-color: var(--blue);
+  color: var(--ink);
   font-weight: 650;
 }
 .cloud-shell nav [aria-current] b {
-  background: var(--sea);
+  background: var(--blue);
   color: white;
 }
 .cloud-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(390px, 36%, 500px);
+  grid-template-rows: minmax(0, 1fr) auto;
   flex: 1;
   min-height: 0;
+}
+.cloud-body > .map-side {
+  grid-row: 1 / 3;
 }
 .map-side {
   display: flex;
@@ -103,16 +101,16 @@
   flex: 1;
   isolation: isolate;
   min-height: 190px;
-  border: 1px solid #b0cdd2;
+  border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
 }
 .scene .gee-map {
   position: absolute;
   inset: 0;
-  background-color: #e4eff1;
-  background-image: linear-gradient(#b6cfd559 1px, transparent 1px),
-    linear-gradient(90deg, #b6cfd559 1px, transparent 1px);
+  background-color: var(--tint);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 36px 36px;
 }
 .scene .drawing {
@@ -159,11 +157,11 @@
   padding: 8px 16px;
 }
 .cloud-shell [aria-pressed='true'] {
-  background: var(--navy);
+  background: var(--ink);
   color: white;
 }
 .cloud-shell [aria-pressed='true'] small {
-  color: var(--mint);
+  color: var(--tint-strong);
 }
 .cloud-shell [aria-pressed='true']:hover {
   color: var(--ink);
@@ -188,10 +186,34 @@
   font-size: 17px;
   margin-bottom: 14px;
 }
+/* 步骤操作独占右栏底行，不跟随表单滚动，也不挤占左侧影像。 */
+.step-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 21px;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  background: white;
+}
+.step-actions .step-back {
+  color: var(--ink);
+  flex: none;
+}
+.step-back svg {
+  transform: rotate(180deg);
+}
+.step-actions .primary {
+  margin-left: auto;
+  width: 210px;
+  min-height: 42px;
+  padding-inline: 10px;
+  overflow-wrap: anywhere;
+}
 .linked,
 .offline {
   font: 500 13px var(--numbers);
-  color: var(--sea);
+  color: var(--blue-text);
 }
 .offline {
   color: var(--muted);
@@ -243,7 +265,7 @@
 }
 .cloud-shell summary {
   display: list-item;
-  color: var(--sea);
+  color: var(--blue);
 }
 .cloud-shell .pair,
 .class-line {
@@ -324,13 +346,21 @@
     overflow: visible;
     padding: 15px;
   }
+  .cloud-body .step-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    gap: 8px;
+    border-left: none;
+    padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+  }
+  .cloud-dialog {
+    scroll-padding-bottom: 64px;
+  }
   .cloud-shell > header {
     flex-wrap: wrap;
     padding: 10px;
     gap: 4px;
-  }
-  .cloud-shell > header .cloud-actions small {
-    display: none;
   }
   .cloud-shell button {
     font-size: 13px;
@@ -435,7 +465,7 @@
   top: 12px;
   left: 44px;
   max-width: calc(100% - 168px);
-  background: #112f42eb;
+  background: #0a1932eb;
   color: white;
   padding: 5px 9px;
   border-radius: 5px;
@@ -518,7 +548,6 @@
   border-top: 1px solid var(--line);
 }
 .cloud-shell input[type='checkbox'] {
-  accent-color: var(--sea);
   width: 15px;
   height: 15px;
   margin: 0;
@@ -533,23 +562,11 @@
   font-family: 'Times New Roman', serif;
 }
 .index-row:has(input:checked) .index-title {
-  color: var(--sea);
+  color: var(--blue-text);
   font-weight: 600;
 }
 .index-note {
   line-height: 1.65;
-}
-.period-row .next-samples {
-  margin-left: auto;
-  background: var(--sea);
-  font: 600 14px/1.5 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  padding: 9px 13px;
-}
-@media (max-width: 850px) {
-  .period-row .next-samples {
-    flex: 1 0 100%;
-  }
-
 }
 .period-row .fill-years {
   font: 600 13px var(--numbers);
@@ -594,7 +611,7 @@
   color: var(--muted);
   font-size: 12px;
 }
-.classroom .period-row button:not(.next-samples) { padding-inline: 12px; }
+.classroom .period-row button { padding-inline: 12px; }
 .cloud-shell .map-caption { flex-wrap: wrap; }
 .classroom .region-options .grid-options summary { min-height: 25px; }
 .classroom select:disabled {
@@ -606,4 +623,45 @@
 @media (max-width: 390px) {
   .source-info { display: block; position: static; }
   .classroom .grid-options > summary { margin-left: 0; }
+}
+
+.cloud-shell .atlas-progress {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--blue-text);
+  font-variant-numeric: tabular-nums;
+}
+.cloud-shell progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+}
+.cloud-shell .year-checks {
+  overflow-x: auto;
+}
+.cloud-shell .year-checks :is(th, td) {
+  padding: 9px 5px;
+  font-size: 12px;
+}
+.cloud-shell .year-checks .miss,
+.cloud-shell .check-issue {
+  color: #a13d20;
+}
+.cloud-shell .year-report {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  min-width: 0;
+}
+.cloud-shell .year-report summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.cloud-shell .model-settings {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
 }

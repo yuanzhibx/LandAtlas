@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -eu
 cd "$(dirname "$0")"
-base="http://127.0.0.1:${LANDATLAS_PORT:-8765}"
+base="http://127.0.0.1:$(<backend/port.txt)"
 # 仅检查回环地址。已有服务时复用同一端口和浏览器草稿。
 classroom_ready() {
   /usr/bin/curl --noproxy '*' --max-time 4 -fsS "$base/api/laiwu" 2>/dev/null | /usr/bin/grep -q '"local:laiwu"'
@@ -25,4 +25,4 @@ fi
   done
   echo "课堂影像尚未就绪，请检查本机服务和影像文件。"
 ) &
-exec /bin/zsh 启动LandAtlas.command
+exec /bin/zsh ./start-landatlas.command

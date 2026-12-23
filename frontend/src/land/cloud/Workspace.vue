@@ -13,17 +13,21 @@ import {
   sensors,
   fingerprint,
   validRun,
+  checkYears,
+  blockFraction,
+  atlasPercent,
   handoff,
   cleanGeometry,
   version,
 } from './flow.js'
 import SceneMap from './SceneMap.vue'
+import AtlasIcon from '../AtlasIcon.vue'
 import DistrictPicker from './DistrictPicker.vue'
 import { classrooms, localDistrict, referenceFor } from './reference.js'
 import Accuracy from './Accuracy.vue'
 import './cloud.css'
 const emit = defineEmits(['apply', 'close', 'region-change'])
-const props = defineProps(['importError', 'busy', 'existing', 'startRegion', 'referenceCatalog'])
+const props = defineProps(['importError', 'importUnits', 'busy', 'existing', 'startRegion', 'referenceCatalog'])
 const regions = props.referenceCatalog ?? {
   scenes: {}, clcd: [], counties: [], warnings: ['地区清单读取失败，请检查本机服务和县界文件。'],
 }
@@ -35,7 +39,9 @@ const catalog = computed(() => localData.value ?? regions)
 // 莱芜区辅助标注和个人原稿分别保存修改与运行记录。
 const sampleMode = new URLSearchParams(window.location.search).get('samples')
 const assistedLink = ref(sampleMode === 'assisted')
-const assisted = computed(() => assistedLink.value && localRegion.value === 'laiwu')
+const laiwuDemo = computed(() => localRegion.value === 'laiwu')
+const assisted = computed(() => assistedLink.value && laiwuDemo.value)
+const stageName = stage => laiwuDemo.value && stage === 'test' ? '课堂测试' : stepNames[stage]
 function workSlot(region) {
   if (assistedLink.value && region === 'laiwu') return 'laiwu-assisted-work'
   return (region || 'gee') + '-work'
@@ -77,7 +83,7 @@ const login = ref({}),
   loading = ref(false),
   error = ref(''),
   note = ref(''),
-  saved = ref(''),
+  saveFailed = ref(false),
   estimate = ref(null)
 const layer = ref('true'),
   tool = ref('pan'),
@@ -125,17 +131,82 @@ function fillYears() {
   index.value = plan.value.periods.findIndex(p => p.year === currentYear)
 }
 const queried = computed(() => plan.value.periods.every((v) => current('preview', v.year)))
-const reports = computed(() => current('test')?.result || current('validate')?.result)
 const active = (j) => j && !['成功', '失败', '已取消'].includes(j.state)
 const jobs = computed(() => Object.values(runs.value).flatMap((x) => Object.values(x)))
 const running = computed(() => jobs.value.some(active))
 const ready = computed(() => plan.value.periods.every((v) => current('test', v.year)))
+const exported = computed(() => plan.value.periods.filter(v => current('export', v.year)).length)
+const atlasReady = computed(() => exported.value === plan.value.periods.length && exported.value >= 2)
+const stepLocked = computed(() => loading.value || running.value || props.busy || restoring.value)
+const nextDisabled = computed(() => {
+  if (stepLocked.value) return true
+  if (tab.value === 0) return !plan.value.area || !!estimate.value?.error || tool.value === 'area'
+  if (tab.value === 2) return !ready.value
+  return false
+})
+const stepPanel = ref(null), mapSide = ref(null)
+// 窄屏下地图和参数上下排列，切换步骤时定位到当前需要操作的区域。
+function showStepContent() {
+  stepPanel.value?.scrollTo(0, 0)
+  if (window.matchMedia('(max-width: 850px)').matches)
+    (tab.value === 1 ? mapSide : stepPanel).value?.scrollIntoView({ block: 'start' })
+}
+watch(tab, showStepContent, { flush: 'post' })
+function openAtlas() {
+  showStepContent()
+  if (atlasReady.value) perform(apply)
+  else run('export', true)
+}
+const opening = ref(false)
+const generatingYears = ref([]), filesRead = ref(0), checksDone = ref(0)
+const checkPercent = computed(() => Math.floor(100 * checksDone.value / (plan.value.periods.length * 3)))
+const progressPercent = computed(() => atlasPercent(
+  generatingYears.value.map(y => blockFraction(runs.value[y]?.export)),
+  plan.value.periods.length, filesRead.value, props.busy ? props.importUnits : 0
+))
+const progressLabel = computed(() => {
+  if (props.busy) {
+    if (props.importUnits < plan.value.periods.length) return '正在解析分类图'
+    if (props.importUnits === plan.value.periods.length) return '正在校验分类结果'
+    return progressPercent.value === 100 ? '图谱数据已就绪' : '正在生成图谱'
+  }
+  if (opening.value) return '正在读取本机分类图'
+  return loading.value ? '正在生成分类图' : '等待恢复任务进度'
+})
+function nextPaint() {
+  if (!document.hidden) return new Promise(resolve => requestAnimationFrame(() => resolve()))
+}
+function exportStatus(y) {
+  if (current('export', y)) return '分类图已生成'
+  if (!current('test', y)) return '待测试'
+  const job = runs.value[y]?.export
+  if (!job || job.parent !== current('test', y).id || job.signature !== fingerprint(plan.value, y, 'export'))
+    return state.value.openAtlas ? '正在提交' : '已测试'
+  if (job.state === '成功') return '需重新生成'
+  if (laiwuDemo.value && active(job) && job.detail) return job.state + ' · ' + Math.floor(100 * blockFraction(job)) + '%'
+  return active(job) && job.detail ? job.state + ' · ' + job.detail : job.state
+}
 const channel = computed(() =>
   plan.value.periods.map((v) => {
     const job = Object.values(runs.value[v.year] || {}).at(-1)
+    // 旧版草稿的重复用点限制已解除，保留任务历史，按待测试显示。
+    if (laiwuDemo.value && job?.stage === 'test' && job.state === '失败' && job.detail?.includes('该测试地块已用于'))
+      return { year: v.year, job: null }
     return { year: v.year, job: job && job.signature === fingerprint(plan.value, v.year, job.stage) ? job : null }
   })
 )
+const checking = ref(false)
+const checkErrors = ref({})
+const accuracy = value => value == null ? '—' : (value * 100).toFixed(1) + '%'
+const yearReports = computed(() => channel.value.map(({ year, job }, i) => {
+  const record = current('test', year)?.result || current('validate', year)?.result
+  const failed = job && job.stage !== 'export' && ['失败', '已取消'].includes(job.state)
+  const issue = checkErrors.value[year] || (failed ? stageName(job.stage) + ' · ' + (job.detail || job.state) : '')
+  const status = record?.test ? '已完成' : issue ? '未完成' : active(job) ? stageName(job.stage)
+    : record ? '待测试' : checking.value ? '等待中' : '待验证'
+  return { year, algorithm: plan.value.periods[i].algorithm, record, issue, status }
+}))
+const completed = computed(() => yearReports.value.filter(row => row.record?.test).length)
 let destroyed = false,
   timer,
   auto = false
@@ -171,7 +242,10 @@ async function perform(fn) {
   }
 }
 // 检查仅针对点下按钮时的参数与样本。继续编辑后不再展示旧结论。
-watch(plan, () => { note.value = '' }, { deep: true })
+watch(plan, () => {
+  note.value = ''
+  checkErrors.value = {}
+}, { deep: true })
 function checkSamples() {
   perform(async () => {
     const work = plain(plan.value)
@@ -186,8 +260,8 @@ function save() {
   if (!auto) return
   const key = slot.value
   storage(key, plain(state.value))
-    .then(() => { if (key === slot.value) saved.value = '本机草稿已保存' })
-    .catch(() => { if (key === slot.value) saved.value = '缓存不可用，请导出备份' })
+    .then(() => { if (key === slot.value) saveFailed.value = false })
+    .catch(() => { if (key === slot.value) saveFailed.value = true })
 }
 watch(state, save, { deep: true })
 watch(
@@ -220,6 +294,7 @@ watch([year, tab], () => {
   tool.value = 'pan'
   picked.value = -1
   error.value = ''
+  note.value = ''
 })
 function switchYear() {
   const v = p.value
@@ -276,9 +351,10 @@ async function statusJob(j) {
     while (!destroyed && active(j)) {
       const result = await api('jobs/' + j.id)
       Object.assign(j, result)
+      delete checkErrors.value[j.year]
       if (active(j)) await new Promise((resolve) => setTimeout(resolve, local.value ? 220 : 1200))
     }
-    if (j.state === '失败') warn(j.year + ' 年 · ' + j.detail)
+    if (j.state === '失败' && !checking.value) warn(j.year + ' 年 · ' + j.detail)
   } finally {
     delete j.polling
   }
@@ -286,7 +362,7 @@ async function statusJob(j) {
 async function queue(stage, y, retry = false) {
   const prev = stages[stages.indexOf(stage) - 1]
   const parent = prev ? current(prev, y)?.id : ''
-  if (prev && !parent) throw Error('请先完成 ' + y + ' 年的' + stepNames[prev] + '。')
+  if (prev && !parent) throw Error('请先完成 ' + y + ' 年的' + stageName(prev) + '。')
   // 必须从响应式对象中取回新建的年度记录，任务轮询才能触发视图更新。
   runs.value[y] ??= {}
   const chain = runs.value[y]
@@ -305,7 +381,10 @@ async function queue(stage, y, retry = false) {
     delete chain[k]
   }
   chain[stage] = { id, year: y, stage, signature, parent, state: '排队' }
-  return statusJob(chain[stage])
+  delete checkErrors.value[y]
+  const job = chain[stage]
+  await statusJob(job)
+  return job
 }
 // 从选区进入标注时，明确确认一次后才请求对应的影像。切换下拉框不会发送边界或样本。
 async function goStep(step) {
@@ -351,11 +430,30 @@ function run(stage, all = false, retry = false, enter = false) {
     }
     if (!estimate.value?.w) throw Error(estimate.value?.error || '请先检查目标网格。')
     const years = plan.value.periods.map(v => v.year)
+    if (stage === 'checks') {
+      checking.value = true
+      checksDone.value = 0
+      const reuse = laiwuDemo.value && ready.value
+      checkErrors.value = {}
+      try {
+        // 轮询中断时先恢复当前任务，避免重复提交尚在执行的测试。
+        await checkYears(years, current, queue, () => destroyed || running.value, (y, step, e) => {
+          checkErrors.value[y] = stageName(step) + ' · ' + e.message
+        }, laiwuDemo.value ? () => {
+          checksDone.value++
+          return nextPaint()
+        } : undefined)
+        if (reuse && ready.value) note.value = '已核对全部年份，使用本机保存的检验结果。'
+      } finally {
+        checking.value = false
+      }
+      return
+    }
     if (stage === 'preview') years.unshift(...years.splice(index.value, 1))
     const list = all ? years.filter(y => !current(stage, y)) : [year.value]
     if (!list.length) return
     const msg = local.value ? {
-      test: '已核对验证结果，确定用独立样本测试？调参后需要新的测试地块。',
+      test: laiwuDemo.value ? '' : '已核对验证结果，确定用独立样本测试？调参后需要新的测试地块。',
       export: all ? '在本机生成各年分类图和土地变化图谱？' : '',
     }[stage] : {
       preview: state.value.name + ' · 将边界和影像参数发送给 GEE，加载所选日期的卫星影像。不会上传样本。',
@@ -369,27 +467,57 @@ function run(stage, all = false, retry = false, enter = false) {
       layer.value = 'true'
       tab.value = 1
     }
-    const outcomes = await Promise.allSettled(list.map((y) => queue(stage, y, retry)))
-    const failure = outcomes.find((x) => x.status === 'rejected')
-    if (failure) throw failure.reason
-    // 单年成果先在同一视野内查看，其他年份完成后可复用它生成图谱。
-    if (local.value && stage === 'export' && !all) {
-      if (list[0] === year.value && localResult.value) layer.value = 'result'
-      return
+    // 第四步的生成请求随草稿保存。第三步单年预览只切换图层。
+    if (stage === 'export') {
+      state.value.openAtlas = all || (retry && tab.value === 3)
+      generatingYears.value = list
+      filesRead.value = 0
     }
-    if (stage === 'export' && plan.value.periods.every((v) => current(stage, v.year))) await apply()
+    await waitForJobs(list.map((y) => queue(stage, y, retry)))
+    if (stage === 'export' && !all && list[0] === year.value && localResult.value) layer.value = 'result'
   })
 }
-async function apply() {
+async function waitForJobs(tasks) {
+  const outcomes = await Promise.allSettled(tasks)
   if (destroyed) return
-  const bundle = await handoff(plain(plan.value), plain(runs.value), state.value.name)
-  emit('apply', bundle)
+  // 连接中断时保留打开意图，恢复进度后仍走同一套完整性校验。
+  if (state.value.openAtlas && !running.value) {
+    state.value.openAtlas = false
+    if (atlasReady.value) await apply(true)
+  }
+  const failure = outcomes.find(x => x.status === 'rejected')
+  if (failure) throw failure.reason
+}
+async function apply(generated = false) {
+  if (destroyed) return
+  if (!generated) generatingYears.value = []
+  filesRead.value = 0
+  opening.value = true
+  try {
+    const cacheKey = laiwuDemo.value ? slot.value + '-atlas' : null
+    const cache = cacheKey ? await storage(cacheKey).catch(() => null) : null
+    let fetched = false
+    const bundle = await handoff(plain(plan.value), plain(runs.value), state.value.name, (...args) => {
+      fetched = true
+      return api(...args)
+    }, {
+      cache, onFile: n => { filesRead.value = n },
+    })
+    if (!destroyed) emit('apply', bundle, cacheKey, fetched)
+  } finally {
+    opening.value = false
+  }
 }
 function resume() {
-  for (const j of jobs.value.filter(active)) {
-    delete j.polling
-    statusJob(j).catch(warn)
+  if (state.value.openAtlas) {
+    tab.value = 3
+    generatingYears.value = plan.value.periods.map(v => v.year).filter(y => !current('export', y))
+    filesRead.value = 0
   }
+  return waitForJobs(jobs.value.filter(active).map(j => {
+    delete j.polling
+    return statusJob(j)
+  }))
 }
 function undoable() {
   past.push(plain(plan.value.samples))
@@ -465,12 +593,12 @@ function activate(work, data = null) {
   showCloudTiles.value = false
   display.value = 'idle'
   if (!optical.value) layer.value = 'true'
-  saved.value = ''
+  saveFailed.value = false
   localData.value = data
   state.value = work
   auto = true
   emit('region-change')
-  resume()
+  return resume()
 }
 async function loadLocal(region) {
   // 缺失或损坏时保留当前选区。读取失败不能当成空草稿写回，以免覆盖课前标注。
@@ -489,7 +617,7 @@ async function loadLocal(region) {
   if (destroyed) return
   const work = old || { project: data.project, plan: seed || plain(data.plan), runs: {}, history: [], sync: null }
   validLocalPeriods(work.plan, data)
-  activate({ ...work, codes: [code], name }, data)
+  return activate({ ...work, codes: [code], name }, data)
 }
 async function loadRegion(codes, name) {
   const regionKey = localDistrict(codes)
@@ -500,7 +628,7 @@ async function loadRegion(codes, name) {
   const target = local.value ? cloudDraft : state.value
   const same = target.codes?.length === codes.length && codes.every(c => target.codes.includes(c))
   if (same && target.plan.area) {
-    if (local.value) activate(target)
+    if (local.value) return activate(target)
     return
   }
   if (!confirmChange(target)) return
@@ -555,7 +683,8 @@ function importDoc(e, kind) {
     if (kind === 'area') {
       await customArea(cleanGeometry(data), file.name.replace(/\.(geo)?json$/i, ''))
     }
-    else if (kind === 'draft') {
+    // 旧版草稿仍可通过「导入样本」读取，替换前保留原有校验和确认。
+    else if (kind === 'samples' && data.plan && data.name && !data.samples) {
       await draft(data)
     } else await install(data)
   })
@@ -563,7 +692,7 @@ function importDoc(e, kind) {
 async function draft(data) {
   if (typeof data.name !== 'string' || !data.name.trim()) throw Error('请检查草稿名称。')
   if (running.value) throw Error('请等待本次任务结束。')
-  if (!data.plan) throw Error('缺少影像参数，请选择由“备份草稿”导出的 JSON。')
+  if (!data.plan) throw Error('缺少影像参数，请检查项目内容。')
   // 旧备份可能只有名称，没有区县编码。服务器再次核对县界、年份、网格和样本。
   const region = localDistrict(data.codes) || (!data.codes?.length &&
     Object.keys(classrooms).find(key => classrooms[key].name === data.name.trim()))
@@ -683,7 +812,7 @@ onMounted(() => perform(async () => {
   if (counties.length && (!plan.value.area || (!hasWork && (old?.codes?.length || placeholder)))) {
     await loadRegion(counties.map(c => c.code), counties[0].province)
   }
-  resume()
+  return resume()
 }))
 onUnmounted(() => {
   destroyed = true
@@ -695,13 +824,11 @@ onUnmounted(() => {
 <template>
   <div class="cloud-shell" :class="{ classroom: local }">
     <header class="split">
-      <div><strong>GEE 在线分类{{ assisted ? ' · 辅助标注' : '' }}</strong>　<small>LandAtlas V{{ version }}</small></div>
+      <div><strong>{{ laiwuDemo ? 'GEE 影像 · 本机分类' : 'GEE 在线分类' }}{{ assisted ? ' · 辅助标注' : '' }}</strong>　<small>LandAtlas V{{ version }}</small></div>
       <div class="cloud-actions">
-        <small>{{ saved }}</small>
         <a v-if="assisted || (localRegion === 'laiwu' && catalog.hasAssisted)"
           class="sample-switch" :href="assisted ? '?laiwu=1&samples=original' : '?laiwu=1&samples=assisted'"
           target="_blank" rel="noopener">{{ assisted ? '打开我的原稿' : '打开辅助标注' }} ↗</a>
-        <button :disabled="!plan.area" @click="jsonFile({ name: state.name, codes: state.codes, plan }, local ? state.name + '本机草稿' : '云端分类草稿')">备份草稿</button>
         <button
           v-if="props.existing && !!props.existing.cloud.local === local"
           :disabled="loading || running"
@@ -709,19 +836,17 @@ onUnmounted(() => {
         >
           载入当前项目参数与样本
         </button>
-        <button :disabled="loading || running || restoring" @click="$refs.backup.click()">导入草稿</button
-        ><input ref="backup" type="file" hidden @change="importDoc($event, 'draft')" />
         <button :disabled="busy" @click="emit('close')">返回本地导入 ×</button>
       </div>
     </header>
     <nav aria-label="监督分类步骤">
-      <button v-for="(s, i) in tabs" :aria-current="tab === i ? 'step' : undefined" @click="goStep(i)">
+      <button v-for="(s, i) in tabs" :disabled="stepLocked" :aria-current="tab === i ? 'step' : undefined" @click="goStep(i)">
         <b>{{ i + 1 }}</b
         >{{ s }}
       </button>
     </nav>
     <div class="cloud-body">
-      <section class="map-side">
+      <section ref="mapSide" class="map-side">
         <div class="split map-head">
           <strong>{{ state.name || '选择研究区' }} · {{ year }}</strong>
           <select v-model="layer" aria-label="预览图层">
@@ -800,22 +925,18 @@ onUnmounted(() => {
           ><button v-if="!local && tab === 0" :disabled="loading || running || busy" @click="addYear">＋ 年份</button>
           <button v-if="tab === 0 && missingYears.length" class="fill-years"
             :disabled="loading || running || busy" @click="fillYears">{{ local ? '恢复全部年份' : '补齐 2020—2025' }}</button>
-          <button class="primary next-samples" v-if="tab === 0" @click="goStep(1)"
-            :disabled="loading || running || busy || !plan.area || !!estimate?.error || restoring || tool === 'area'">
-            下一步 · 标注样本
-          </button>
         </div>
         <div class="job-list" v-if="channel.some(row => row.job && (!local || active(row.job) || row.job.state !== '成功'))">
           <div v-for="{ year: y, job: j } in channel" class="split">
             <button @click="index = plan.periods.findIndex((v) => v.year === y)">{{ y }} 年</button>
             <span v-if="j"
-              >{{ stepNames[j.stage] }} ·
+              >{{ stageName(j.stage) }} ·
               {{ j.state === '成功' && !current(j.stage, y) ? '配置已变更' : j.stage === 'preview' && j.state === '成功' ? '查询完成' : j.state }} {{ j.detail }}</span
             ><small v-else>待查询</small>
             <button v-if="active(j)" @click="api('jobs/' + j.id + '/cancel', {}).catch(warn)">取消</button>
             <button
               v-else-if="j && ['失败', '已取消'].includes(j.state)"
-              :disabled="loading || !online"
+              :disabled="loading || running || busy || !online"
               @click="() => {
                 index = plan.periods.findIndex((v) => v.year === y)
                 run(j.stage, false, true)
@@ -824,13 +945,14 @@ onUnmounted(() => {
               重试该年
             </button>
           </div>
-          <button v-if="running && !loading" @click="resume">恢复任务进度</button>
+          <button v-if="running && !loading" @click="perform(resume)">恢复任务进度</button>
         </div>
       </section>
-      <aside :key="tab">
+      <aside :key="tab" ref="stepPanel">
         <div class="split">
           <strong>{{ tab === 0 ? '研究区' : tabs[tab] }}</strong>
-          <span v-if="local" class="scene-status" :class="visibleScene ? 'linked' : 'offline'" role="status">
+          <span v-if="tab === 3" class="linked" role="status">分类图 {{ exported }} / {{ plan.periods.length }} 期</span>
+          <span v-else-if="local" class="scene-status" :class="visibleScene ? 'linked' : 'offline'" role="status">
             <i></i>{{ display === 'failed' ? '影像加载失败' : visibleScene ? '影像就绪' : '加载影像中' }}
           </span>
           <button v-else-if="tab === 0" class="connection" :class="online ? 'linked' : 'offline'"
@@ -841,9 +963,19 @@ onUnmounted(() => {
           <span v-else :class="online ? 'linked' : 'offline'">{{ online ? '已连接' : '未连接' }}</span>
         </div>
         <div v-if="error || importError" class="cloud-error" role="alert">{{ error || importError }}</div>
+        <div v-else-if="saveFailed" class="cloud-error" role="alert">自动保存失败，请在「标注样本」中导出样本。</div>
         <p v-if="catalog?.warnings?.length && tab === 0" role="status">{{ catalog.warnings.join(' ') }}</p>
         <p v-if="note" role="status">{{ note }}</p>
-        <p v-if="loading || busy" role="status">
+        <div v-if="laiwuDemo && tab === 3 && (state.openAtlas || opening || busy)" class="atlas-progress" role="status">
+          <div class="split"><strong>{{ progressLabel }}</strong><b>{{ progressPercent }}%</b></div>
+          <progress aria-label="图谱生成进度" :value="progressPercent" max="100"></progress>
+          <small>{{ state.openAtlas && !loading ? '请点击「恢复任务进度」。' : '完成后自动返回首页，展示莱芜区图谱。' }}</small>
+        </div>
+        <p v-else-if="tab === 3 && (opening || busy)" role="status">正在校验分类图，随后将打开{{ state.name }}图谱…</p>
+        <p v-else-if="state.openAtlas && running" role="status">
+          {{ loading ? '正在逐年生成分类图，完成后自动返回首页。请保持此窗口打开。' : '任务进度更新中断，请点击「恢复任务进度」。' }}
+        </p>
+        <p v-else-if="(loading || busy) && !checking" role="status">
           {{
             running
               ? '正在处理，请查看各年进度。'
@@ -1131,48 +1263,90 @@ onUnmounted(() => {
             </template>
           </template>
           <template v-if="tab === 2">
-            <h3>{{ year }} 年 · 监督分类模型</h3>
-            <p>训练波段 · {{ scene?.result.bands.join(' / ') || '请先预览本年影像' }}</p>
-            <label
-              >分类器<select v-model="p.algorithm">
-                <option value="RF">随机森林</option>
-                <option value="CART">CART 决策树</option>
-                <option value="SVM">支持向量机 · 线性核</option>
-              </select></label
-            >
-            <div class="pair" v-if="p.algorithm === 'RF'">
-              <label>树的数量<input type="number" v-model.number="p.trees" /></label
-              ><label>随机种子<input type="number" v-model.number="p.seed" /></label>
+            <div class="split">
+              <strong>各年检验结果</strong>
+              <span class="linked" role="status">{{ laiwuDemo && checking ? checkPercent + '%' : '已完成 ' + completed + ' / ' + plan.periods.length + ' 期' }}</span>
             </div>
-            <label v-if="p.algorithm === 'CART'"
-              >最大叶节点数<input type="number" v-model.number="p.leaves"
-            /></label>
-            <label v-if="p.algorithm === 'SVM'"
-              >惩罚系数 C<input type="number" v-model.number="p.cost"
-            /></label>
-            <button class="primary" :disabled="!canMark" @click="run('validate')">
-              训练并验证本年
-            </button>
-            <p>请根据混淆矩阵人工判定。可返回标注或影像步骤调整后重训本年。无独立参考标签时仅作功能演示。</p>
-            <Accuracy v-if="reports" :record="reports" :classes="plan.classes" />
-            <div class="cloud-actions">
-              <button @click="tab = 1">返回修正样本</button>
-              <button
-                class="primary"
-                :disabled="!online || !reports || !!current('test')"
-                @click="run('test')"
-              >
-                验证通过，运行独立测试
+            <progress v-if="laiwuDemo && checking" aria-label="各年检验进度" :value="checkPercent" max="100"></progress>
+            <div class="year-checks">
+              <table aria-label="各年检验结果">
+                <thead>
+                  <tr><th>年份</th><th>模型</th><th>验证精度</th><th>测试精度</th><th>测试 Kappa</th><th>进度</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in yearReports" :key="row.year">
+                    <th>{{ row.year }}</th>
+                    <td>{{ row.algorithm }}</td>
+                    <td>{{ accuracy(row.record?.validate?.oa) }}</td>
+                    <td>{{ accuracy(row.record?.test?.oa) }}</td>
+                    <td>{{ row.record?.test?.kappa?.toFixed(4) ?? '—' }}</td>
+                    <td :class="{ linked: row.record?.test, miss: row.issue }">{{ row.status }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <template v-for="row in yearReports" :key="row.year">
+              <p v-if="row.issue" class="check-issue">{{ row.year }} 年 · {{ row.issue }}</p>
+            </template>
+            <template v-if="!ready || laiwuDemo">
+              <p v-if="!online">{{ local ? '请检查本机影像。' : '请先在第一步连接 GEE。' }}</p>
+              <p v-else-if="!plan.samples.length">请先在第二步标注训练、验证和测试样本。</p>
+              <p v-else-if="!laiwuDemo">
+                {{ local ? '各年均在本机计算。' : '点击下方按钮将向 GEE 提交研究区、影像参数和各年样本。' }}
+                按各年现有参数依次训练、验证并运行独立测试。测试后如需调参，请更换测试地块。
+              </p>
+              <button :class="ready ? 'outline' : 'primary'" :disabled="!online || !plan.samples.length" @click="run('checks')">
+                {{ checking ? '正在逐年检验…' : !laiwuDemo && completed ? '继续测试未完成年份' : '一键训练并测试全部年份' }}
+              </button>
+            </template>
+            <small v-if="laiwuDemo">表中精度为各年验证集、测试集的总体精度。</small>
+            <small v-else>表中精度为总体精度。请核对各年结果，无独立参考标签时仅作功能演示。</small>
+            <template v-for="row in yearReports" :key="row.year">
+              <details v-if="row.record" class="year-report">
+                <summary>{{ row.year }} 年 · 混淆矩阵与精度明细</summary>
+                <Accuracy :record="row.record" :classes="plan.classes" />
+              </details>
+            </template>
+            <details class="year-report">
+              <summary>{{ year }} 年 · 模型参数与单年检验</summary>
+              <div class="model-settings">
+                <p>训练波段 · {{ scene?.result.bands.join(' / ') || '请先预览本年影像' }}</p>
+                <label
+                  >分类器<select v-model="p.algorithm">
+                    <option value="RF">随机森林</option>
+                    <option value="CART">CART 决策树</option>
+                    <option value="SVM">支持向量机 · 线性核</option>
+                  </select></label
+                >
+                <div class="pair" v-if="p.algorithm === 'RF'">
+                  <label>树的数量<input type="number" v-model.number="p.trees" /></label
+                  ><label>随机种子<input type="number" v-model.number="p.seed" /></label>
+                </div>
+                <label v-if="p.algorithm === 'CART'"
+                  >最大叶节点数<input type="number" v-model.number="p.leaves"
+                /></label>
+                <label v-if="p.algorithm === 'SVM'"
+                  >惩罚系数 C<input type="number" v-model.number="p.cost"
+                /></label>
+                <div class="cloud-actions">
+                  <button :disabled="!canMark" @click="run('validate')">训练并验证本年</button>
+                  <button :disabled="!online || !current('validate') || (!laiwuDemo && !!current('test'))" @click="run('test')">
+                    {{ laiwuDemo ? '运行本年测试' : '验证通过，运行独立测试' }}
+                  </button>
+                </div>
+                <small v-if="!laiwuDemo">调参时先查看验证报告。确定模型后再使用独立测试集。</small>
+              </div>
+            </details>
+            <div v-if="local && current('test')" class="cloud-actions">
+              <button @click="localResult ? layer = (layer === 'result' ? 'true' : 'result') : run('export')">
+                {{ layer === 'result' ? '返回真彩色影像' : '查看本年分类图' }}
               </button>
             </div>
-            <button v-if="local && current('test')" class="primary" @click="localResult ? layer = (layer === 'result' ? 'true' : 'result') : run('export')">
-              {{ layer === 'result' ? '返回真彩色影像' : '查看本年分类图' }}
-            </button>
-            <small>独立测试完成后如继续调参，请另行划分全新测试地块。</small>
           </template>
           <template v-if="tab === 3">
             <h3>{{ local ? '本机分类' : '确认回传' }} · {{ state.name }}</h3>
-            <p v-if="local">在本机按同一字典逐年生成分类图，保留区内有效像元。0 表示缺测。全部年份完成后自动进入图谱。</p>
+            <p v-if="laiwuDemo">{{ atlasReady ? '本机已保存两期分类图，可直接打开图谱。' : '按年保存分类图。影像、样本与参数不变时，直接使用本机结果。' }}</p>
+            <p v-else-if="local">在本机按同一字典逐年生成分类图，保留区内有效像元。0 表示缺测。全部年份完成后自动进入图谱。</p>
             <p v-else>
               各年采用相同网格和同一字典。类别按下列原值回传，0 为
               NoData，最近邻采样，仅保留中心位于研究区内的有效像元。仅接收分类栅格和记录。
@@ -1190,7 +1364,7 @@ onUnmounted(() => {
                 }"
               >
                 {{ v.year }} · {{ v.algorithm }}</button
-              ><span>{{ current('test', v.year) ? '已测试' : '待独立测试' }}</span>
+              ><span>{{ exportStatus(v.year) }}</span>
               <button
                 v-if="current('export', v.year)"
                 @click="() => {
@@ -1205,18 +1379,7 @@ onUnmounted(() => {
                 保存 TIFF
               </button>
             </div>
-            <p v-if="!ready">需完成每年的独立测试，再生成分类结果。</p>
-            <button
-              class="primary"
-              :disabled="
-                !ready || !estimate?.w || (!online && !plan.periods.every((v) => current('export', v.year)))
-              "
-              @click="() => {
-                plan.periods.every((v) => current('export', v.year)) ? perform(apply) : run('export', true)
-              }"
-            >
-              确认分类结果并生成图谱
-            </button>
+            <p v-if="!ready">请先在第三步完成所有年份的检验。</p>
             <p>在「研究工具 → 项目」保存完整 .atlas。可离线使用已保存的分类图与精度记录。</p>
           </template>
           <p v-if="state.sync">
@@ -1226,11 +1389,27 @@ onUnmounted(() => {
           <details v-if="jobs.length">
             <summary>本机任务记录</summary>
             <p v-for="j in [...jobs, ...state.history]">
-              {{ j.year }} · {{ stepNames[j.stage] }} · {{ j.state }} · {{ j.id }}
+              {{ j.year }} · {{ stageName(j.stage) }} · {{ j.state }} · {{ j.id }}
             </p>
           </details>
         </fieldset>
       </aside>
+      <div class="step-actions" role="group" aria-label="分类步骤操作">
+        <button v-if="tab > 0" class="step-back" :disabled="stepLocked"
+          :title="'返回' + tabs[tab - 1]" @click="goStep(tab - 1)">
+          <AtlasIcon name="arrow" :size="17" />上一步
+        </button>
+        <button v-if="tab < tabs.length - 1" class="primary" :disabled="nextDisabled"
+          :title="tab === 2 && !ready ? '请先完成全部年份的检验' : undefined" @click="goStep(tab + 1)">
+          下一步 · {{ tabs[tab + 1] }}<AtlasIcon name="arrow" :size="17" />
+        </button>
+        <button v-else class="primary" :disabled="stepLocked || !ready || (!atlasReady && (!estimate?.w || !online))"
+          @click="openAtlas">
+          <AtlasIcon name="transfer" :size="17" />
+          {{ opening || busy ? '正在打开图谱…' : state.openAtlas ? (loading ? '正在生成分类图…' : '等待恢复任务进度')
+            : atlasReady ? '打开' + state.name + '图谱' : '确认分类结果并生成图谱' }}
+        </button>
+      </div>
     </div>
   </div>
 </template>

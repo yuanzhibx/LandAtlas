@@ -11,14 +11,12 @@ fieldset {
   gap: 8px;
   margin: 12px 0;
 }
-.bar strong {
-  color: var(--navy);
-}
-.bar button {
+.bar button:not(.primary) {
   background: var(--tint);
+  color: var(--blue-text);
 }
-.bar .primary {
-  background: var(--sea);
+.bar button:not(.primary):not(:disabled):hover {
+  background: var(--tint-strong);
 }
 .bar label,
 .bar small {
@@ -42,7 +40,7 @@ fieldset {
   font-size: 13px;
   margin: 8px 0;
   justify-content: flex-start;
-  color: var(--sea);
+  color: var(--blue);
   font-weight: 550;
 }
 .project-dialog summary:before {
@@ -90,10 +88,6 @@ fieldset {
   padding: 7px 6px;
   gap: 0;
 }
-.land-top .research-open:hover {
-  color: var(--mint);
-  background: #ffffff15;
-}
 .lab {
   width: min(980px, 95vw);
   padding: 24px 28px;
@@ -102,7 +96,7 @@ fieldset {
   margin: 24px 0 12px;
   font-size: 16px;
   font-weight: 600;
-  color: var(--navy);
+  color: var(--ink);
 }
 .lab .tabs {
   display: flex;
@@ -124,7 +118,7 @@ fieldset {
   max-width: 48%;
   background: #fffffff5;
   box-shadow: var(--lift);
-  color: var(--sea);
+  color: var(--blue);
   font-weight: 600;
 }
 .stats {

@@ -85,6 +85,7 @@ def selected(plan, year):
 
 def signature(plan, year, stage):
     p = selected(plan, year)
+    # 按阶段选取影响结果的输入。更换模型可沿用影像预览，修改测试样本可沿用训练与验证结果。
     keys = {
         "area": plan.area,
         "epsg": plan.epsg,
@@ -120,6 +121,7 @@ class Jobs:
         with self.lock:
             job.update(changes)
             f = self.root / (job["id"] + ".json")
+            # 先写临时文件再整体替换，避免前端轮询时读到只写了一半的任务记录。
             tmp = f.with_suffix(".tmp")
             tmp.write_text(json.dumps(job, ensure_ascii=False, allow_nan=False))
             tmp.replace(f)
@@ -150,6 +152,7 @@ class Jobs:
                 and prev["year"] == t.year,
                 "请先完成本年度的上一步。",
             )
+            # 以上一步依赖的参数为准。例如从预览进入验证时，允许新增训练样本。
             require(
                 signature(Plan.model_validate(prev["plan"]), t.year, needed)
                 == signature(t.plan, t.year, needed),
@@ -198,9 +201,9 @@ class Jobs:
         try:
             progress("运行")
             region = gangcheng.PROJECTS.get(job["project"])
-            # 课堂练习和 GEE 项目的测试地块分别登记，各自防止重复使用。
+            # 莱芜本机课堂可反复演示同一套点，当前批次仍检查分组、空间重叠和有效像元。
             spent = []
-            if t.stage == "test":
+            if t.stage == "test" and region != "laiwu":
                 for f in self.root.glob("*.json"):
                     old = json.loads(f.read_text())
                     if (
@@ -217,6 +220,8 @@ class Jobs:
                         )
             if region:
                 result = gangcheng.execute(t, g, p, result, key, self.root, progress, spent, region)
+                if region == "laiwu" and t.stage == "test":
+                    result["test"]["classroom"] = True
             elif t.stage == "preview":
                 items = engine.scenes(plan, p)
                 image, count = engine.composite(plan, p, g, items)

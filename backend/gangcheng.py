@@ -172,8 +172,10 @@ def train(ds, work, p, g, stage, spent):
     model.fit(x, y)
     target, truth = arrays("test" if stage == "test" else "valid")
     matrix = np.zeros((len(codes), len(codes)), dtype=np.int64)
+    # 行是真实类别，列是预测类别。多个像元可能落入同一格，用 add.at 逐个累加。
     np.add.at(matrix, (truth, model.predict(target)), 1)
     oa = float(matrix.trace() / len(truth))
+    # 按真实类别和预测类别各自的比例估算随机一致率，供下方计算 Kappa。
     chance = float(matrix.sum(0) @ matrix.sum(1)) / len(truth)**2
     report = engine.report(p, labels, matrix, oa, (oa - chance) / (1 - chance),
                            np.bincount(y, minlength=len(codes)).tolist(), counts)

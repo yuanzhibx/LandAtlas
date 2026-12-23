@@ -84,8 +84,45 @@ export function validRun(plan, runs, year, stage) {
   const job = runs[year]?.[stage]
   if (!job || job.state !== '成功' || job.signature !== fingerprint(plan, year, stage)) return null
   const index = stages.indexOf(stage)
+  // 即使参数相同，重跑上一步也会产生新任务。沿父任务编号逐级核对，防止串用旧结果。
   if (index && validRun(plan, runs, year, stages[index - 1])?.id !== job.parent) return null
   return job
+}
+
+// 逐年核对原任务，保留已通过检验的年份及其分类图。
+export async function checkYears(years, current, submit, stopped, onError, onStep) {
+  for (const year of years) {
+    for (const stage of ['preview', 'validate', 'test']) {
+      if (stopped()) return
+      try {
+        if (!current(stage, year)) {
+          const job = await submit(stage, year)
+          if (stopped() || job.state === '已取消') return
+          if (!current(stage, year)) throw Error(job.detail || '结果已失效，请核对样本和模型参数。')
+        }
+        await onStep?.(year, stage)
+      } catch (e) {
+        onError(year, stage, e)
+        break
+      }
+    }
+  }
+}
+
+// 分块计数由本机服务返回。最后一块写完后还需等待文件校验通过。
+export function blockFraction(job) {
+  if (job?.state === '成功') return 1
+  if (!['本机分类', '回传', '校验'].includes(job?.state)) return 0
+  const parts = /^(\d+)\/(\d+)$/.exec(job.detail)
+  return parts && +parts[2] ? Math.min(0.99, +parts[1] / +parts[2]) : 0
+}
+
+// 需要计算时，分块占 80%。打开已有成果时只统计取文件、解码、整体验收和地类映射。
+export function atlasPercent(fractions, years, files, imported) {
+  const weight = fractions.length ? 80 : 0
+  const generation = fractions.reduce((sum, n) => sum + n, 0) / (fractions.length || 1)
+  const reading = (files + imported) / (years * 3 + 1)
+  return Math.floor(weight * generation + (100 - weight) * reading)
 }
 
 export async function api(path, data, binary = false) {
@@ -111,7 +148,7 @@ export async function api(path, data, binary = false) {
   return binary ? res.blob() : res.json()
 }
 
-export async function handoff(plan, runs, name, fetchFile = api) {
+export async function handoff(plan, runs, name, fetchFile = api, { cache, onFile } = {}) {
   const years = plan.periods.map((p) => p.year).sort((a, b) => a - b)
   if (years.length < 2 || yearIssues(plan.periods).some(Boolean) || !name.trim())
     throw Error('请核对研究区名称和至少两个不同的年份。')
@@ -121,12 +158,16 @@ export async function handoff(plan, runs, name, fetchFile = api) {
     records = []
   for (const job of jobs) {
     const { id, year, grid, project, result } = job
-    const blob = await fetchFile('jobs/' + id + '/file', undefined, true)
+    // 只复用与有效任务编号一致的本机分类图，缓存缺失时从本机任务目录读取。
+    const saved = project === 'local:laiwu' && cache?.[id]
+    const blob = saved instanceof Blob && !await fileIssue(saved)
+      ? saved : await fetchFile('jobs/' + id + '/file', undefined, true)
     const file = new File([blob], 'LandAtlas_' + year + '.tif', { type: 'image/tiff' })
     const issue = await fileIssue(file)
     if (issue) throw Error(year + ' 年 · ' + issue)
     files.push({ year, file })
     records.push({ year, grid, project, task: id, ...result })
+    onFile?.(files.length)
   }
   const local = ['local:gangcheng', 'local:laiwu'].includes(records[0].project)
   if (records.some(r => r.project !== records[0].project)) throw Error('各年分类成果来自不同项目，请检查研究区。')

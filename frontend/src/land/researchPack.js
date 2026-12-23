@@ -1,7 +1,7 @@
 import {Zip,ZipDeflate,ZipPassThrough,strToU8} from 'fflate'
 import {paint} from './colors.js'
 import {geoTiff,drawSheet,png} from './output.js'
-import {chartData,draw,titles} from './charts.js'
+import {chartData,draw,chartTitle} from './charts.js'
 import {workbook} from './workbook.js'
 
 const round=x=>+x.toFixed(8)
@@ -98,12 +98,22 @@ export async function researchPack(input,progress=()=>{},render=chartPNG){
   if(failed)throw failed
  }
  const tables=makeTables(p)
+ if(p.series){
+   const {years: dates,counts,common}=p.series
+   tables.面积时序=[['年份','地类','面积（'+unit+'）','各期共同有效像元数']]
+   dates.forEach((year,k)=>c.forEach((item,i)=>{
+     tables.面积时序.push([year,item.name,round(counts[k][i]*area),common])
+   }))
+ }
  await add('03 统计表/土地利用变化.xlsx',workbook(tables))
  for(const [name,rows] of Object.entries(tables))await add('03 统计表/'+name+'.csv',csv(rows))
  const data=chartData(r,c,styles)
- for(const i of [-1,0,1,2,3]){
-  const path='02 统计图/'+(titles[i]||'四图总览')
-  const svg=draw(data,p,i)
+ // 多期项目同时保存时序与排名两张单图，总览沿用用户选择。
+ const views=[-1,0,1,2,3,4,5].map(i=>({i,trend:p.trend}))
+ if(p.series) views.push({i:5,trend:!p.trend})
+ for(const {i,trend} of views){
+  const path='02 统计图/'+chartTitle(i,trend)
+  const svg=draw(data,{...p,trend},i)
   await add(path+'.svg',svg)
   await add(path+'.png',await render(svg))
  }
@@ -123,11 +133,12 @@ export async function researchPack(input,progress=()=>{},render=chartPNG){
  }
  await add('05 说明/分析参数.json',JSON.stringify({region,years,source,unit,areaPerPixel:area,version:input.version,exportedAt:new Date().toISOString(),grid:{w:grid.w,h:grid.h,x:grid.x,y:grid.y,dx:grid.dx,dy:grid.dy,epsg:grid.epsg,projection:grid.projection},classes:c.map(({code,name,color})=>({code,name,color})),valid:r.total,changed:r.changed},null,2))
  await add('阅读说明.txt',[region+' · '+years.join('–')+' · '+unit,source||'来源未提供',
- '全部成果使用当前分区内两期共同有效像元，不限于高亮项或当前视野。初末期现状也按此范围计算。',
+ '两期统计使用当前分区内首末两期共同有效像元，不限于高亮项或当前视野。初末期现状也按此范围计算。',
+ p.series?'时序图和面积时序表仅统计所选区间各期均有效的像元，按实际观测年份绘制。':input.trendIssue?'未生成面积时序。'+input.trendIssue:'',
  '桑基图、弦图、热力图及贡献率只统计变化。结构图和面积矩阵包含保持。面积矩阵行为初期、列为末期。',
  '单一年动态度 = 净变化面积 ÷ 初期面积 ÷ 间隔年数 × 100%。转移概率按初期面积计算，转入与转出构成排除保持。',
  '变化分布中 1 表示变化，0 表示保持。区外与缺失值为 NoData。配对编码详见转移编码表。',
- '专题图最多单列 24 项，其余合并为灰色。图表超过 10 个有效地类时合并小类，表格保留原始类别。',
+ '专题图最多单列 24 项，其余合并为灰色。前五图超过 10 个有效地类时合并小类，时序与排名按原始地类统计，表格保留原始类别。',
  c.length>256?'地类超过 256，使用转移编码长表代替稠密矩阵。':'',
  '结果描述分类图之间的差异，未独立验证真实地类变化。'].join('\r\n'))
  zip.end()

@@ -1,14 +1,11 @@
 :root {
-  --ink: #142f40;
-  --navy: #112f42;
-  --sea: #08776e;
-  --mint: #a6efda;
-  --tint: #e7f5f1;
-  --paper: #f4f8f8;
-  --line: #dce6e8;
-  --muted: #55717c;
+  --blue-text: #194eb6;
+  --tint: #e9f2ff;
+  --tint-strong: #dbeaff;
+  --line: #dbe5f4;
   --numbers: 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
-  --lift: 0 2px 8px #173e4b0b, 0 6px 24px #173e4b09;
+  --lift: 0 2px 8px #1d46870b, 0 6px 24px #1d46870d;
+  accent-color: var(--blue);
   color: var(--ink);
   background: var(--paper);
   font:
@@ -60,7 +57,7 @@ summary {
 }
 button {
   border: 0;
-  color: var(--sea);
+  color: var(--blue);
   background: transparent;
   padding: 7px 10px;
   border-radius: 7px;
@@ -80,14 +77,14 @@ svg {
   flex: none;
 }
 :focus-visible {
-  outline: 3px solid #148eae;
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 select,
 input {
   min-width: 0;
   max-width: 100%;
-  border: 1px solid #cbdadd;
+  border: 1px solid var(--border);
   border-radius: 7px;
   padding: 8px 10px;
   background: white;
@@ -97,15 +94,15 @@ select {
 }
 input:hover,
 select:hover {
-  border-color: #7eb6ad;
+  border-color: var(--border-hover);
 }
 .primary {
   color: white;
-  background: var(--sea);
+  background: var(--ink);
   padding: 10px 18px;
 }
 .primary:not(:disabled):hover {
-  background: #08675f;
+  background: var(--ink-hover);
 }
 .split {
   display: flex;
@@ -123,8 +120,9 @@ select:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: var(--navy);
-  color: white;
+  background: #fbfdff;
+  color: var(--ink);
+  box-shadow: 0 1px var(--line), 0 4px 26px #1d46870b;
   gap: 14px;
   min-height: 66px;
   padding: 0 24px;
@@ -134,22 +132,27 @@ select:hover {
   color: inherit;
   white-space: nowrap;
 }
-.land-top :focus-visible {
-  outline-color: var(--mint);
-}
-.land-top button:not(:disabled):hover {
-  background: #ffffff12;
-}
 .land-top .brand {
-  font-size: 18px;
-  letter-spacing: 0.045em;
-  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 7px;
+  font: 700 22px/1 'Helvetica Neue', Arial, sans-serif;
+  letter-spacing: -0.65px;
   gap: 11px;
   padding: 0;
 }
-.land-top .brand:not(:disabled):hover {
-  background: none;
-  color: var(--mint);
+.brand img {
+  background: var(--ink);
+  padding: 6px;
+  border-radius: 9px;
+}
+.land-top .brand:hover,
+.land-top .research-open:not(:disabled):hover,
+.modes button:not(:disabled):hover {
+  background: transparent;
+  color: var(--blue);
 }
 .modes {
   align-self: stretch;
@@ -158,23 +161,26 @@ select:hover {
 }
 .modes button {
   position: relative;
-  color: #c0d1db;
+  color: var(--muted);
+  outline-offset: -3px;
   font-weight: 500;
   letter-spacing: 0.02em;
   border-radius: 0;
   padding: 0 clamp(11px, 1.25vw, 28px);
 }
 .modes button[aria-pressed='true'] {
-  color: var(--mint);
-  background: linear-gradient(0deg, #8ff4d815, transparent);
+  color: var(--ink);
   font-weight: 650;
+}
+.modes button[aria-pressed='true'] svg {
+  color: var(--blue);
 }
 .modes button[aria-pressed='true']::after {
   content: '';
   position: absolute;
   inset: auto 10px 0;
   height: 3px;
-  background: var(--mint);
+  background: var(--blue);
   border-radius: 3px 3px 0 0;
 }
 .actions {
@@ -192,7 +198,12 @@ select:hover {
   font-weight: 600;
 }
 .actions .import {
-  border: 1px solid #ffffff52;
+  background: white;
+  border: 1px solid var(--border);
+}
+.actions .import:not(:disabled):hover {
+  background: white;
+  border-color: var(--border-hover);
 }
 .actions svg:first-child {
   margin-right: 7px;
@@ -201,13 +212,13 @@ select:hover {
   margin-left: 6px;
 }
 .export summary {
-  background: var(--mint);
-  color: var(--navy);
+  background: var(--ink);
+  color: white;
   list-style: none;
 }
 .export summary:hover,
 .export[open] summary {
-  background: #c2f6e8;
+  background: var(--ink-hover);
 }
 .export summary::-webkit-details-marker {
   display: none;
@@ -223,7 +234,7 @@ select:hover {
   width: 248px;
   background: white;
   border-radius: 12px;
-  box-shadow: 0 10px 40px #112f4226;
+  box-shadow: 0 10px 40px #0f285226;
   border: 1px solid var(--line);
   padding: 7px;
   color: var(--ink);
@@ -235,11 +246,12 @@ select:hover {
   padding: 11px 12px;
   gap: 2px;
 }
-.menu button:not(:disabled):hover {
+.menu .export-package {
   background: var(--tint);
+  color: var(--blue-text);
 }
-.menu button:focus-visible {
-  outline-color: var(--sea);
+.menu .export-package:not(:disabled):hover {
+  background: var(--tint-strong);
 }
 .menu small {
   margin-left: auto;
@@ -268,8 +280,10 @@ select:hover {
 .welcome {
   background-color: var(--paper);
   background-image:
-    linear-gradient(#88a6b019 1px, transparent 1px), linear-gradient(90deg, #88a6b019 1px, transparent 1px);
-  background-size: 44px 44px;
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px),
+    radial-gradient(ellipse at center, #fbfdff, var(--paper) 52%, var(--tint));
+  background-size: 44px 44px, 44px 44px, 100% 100%;
 }
 .viewport {
   position: relative;
@@ -288,7 +302,7 @@ select:hover {
 .dataset {
   top: 21px;
   max-width: min(330px, 46%);
-  border: 1px solid #dce7e8bd;
+  border: 1px solid var(--line);
   border-radius: 11px;
   box-shadow: var(--lift);
   background: #ffffffed;
@@ -301,7 +315,7 @@ select:hover {
   text-overflow: ellipsis;
 }
 .dataset svg {
-  color: var(--sea);
+  color: var(--blue);
   margin-right: 6px;
   vertical-align: -3px;
 }
@@ -313,7 +327,7 @@ select:hover {
   bottom: 16px;
   left: 150px;
   font: 12px var(--numbers);
-  background: #f4f8f8de;
+  background: #f6faffde;
   padding: 2px 5px;
   border-radius: 4px;
 }
@@ -325,7 +339,7 @@ select:hover {
   inset: 0;
   padding: 20px;
   gap: 10px;
-  background: #f4f8f8d9;
+  background: #f6faffd9;
   color: var(--muted);
 }
 .strip {
@@ -344,7 +358,7 @@ select:hover {
   color: var(--muted);
 }
 .dates > svg:first-child {
-  color: var(--sea);
+  color: var(--blue);
   margin-right: 3px;
 }
 .dates label {
@@ -367,7 +381,7 @@ select:hover {
   width: 73px;
 }
 .dates select:hover {
-  border-color: var(--sea);
+  border-color: var(--blue);
 }
 .track {
   position: relative;
@@ -387,10 +401,10 @@ select:hover {
   left: 0;
   right: 0;
   height: 3px;
-  background: #d4e2e4;
+  background: var(--line);
 }
 .segment {
-  background: #6abfae;
+  background: linear-gradient(90deg, var(--blue), #88b2ff 50%, var(--blue));
 }
 .tick,
 .handle {
@@ -400,13 +414,13 @@ select:hover {
   border-radius: 50%;
 }
 .tick {
-  background: #b9cdd1;
+  background: var(--border);
   width: 7px;
   height: 7px;
   pointer-events: none;
 }
 .tick.active {
-  background: #269a86;
+  background: var(--blue);
 }
 .tick span,
 .handle span {
@@ -426,23 +440,29 @@ select:hover {
 }
 .handle::before {
   content: '';
-  background: white;
-  border: 4px solid var(--sea);
+  background: var(--blue);
+  border: 2px solid white;
   width: 15px;
   height: 15px;
   border-radius: 50%;
   box-shadow:
-    0 0 0 2px white,
-    0 1px 6px #16385035;
+    0 0 0 3px #215fdf26,
+    0 2px 6px #15356730;
 }
-.handle:hover::before,
+.handle:hover::before {
+  background: var(--blue-text);
+  box-shadow: 0 0 0 5px #215fdf33;
+}
+.handle:focus-visible {
+  outline: none;
+}
 .handle:focus-visible::before {
-  background: var(--mint);
-  box-shadow: 0 0 0 5px #14887621;
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 .handle span {
   top: -22px;
-  background: var(--navy);
+  background: var(--ink);
   color: white;
   padding: 3px 7px;
   border-radius: 6px;
@@ -458,7 +478,7 @@ select:hover {
   --pad: clamp(18px, 1.7vw, 28px);
 }
 .totals {
-  background: linear-gradient(120deg, #f1faf7 0%, white 90%);
+  background: linear-gradient(120deg, var(--tint), white 92%);
   border-bottom: 1px solid var(--line);
   padding: 22px var(--pad) 19px;
 }
@@ -470,8 +490,11 @@ select:hover {
 .outline {
   padding: 6px 11px;
   font-size: 13px;
-  border: 1px solid #b7dcd4;
+  border: 1px solid var(--border);
   background: #fff;
+}
+.outline:hover {
+  border-color: var(--border-hover);
 }
 .amount {
   font: 650 clamp(34px, 2.85vw, 46px)/1.25 var(--numbers);
@@ -497,8 +520,8 @@ select:hover {
 }
 .meta strong {
   font: 650 14px/1.4 var(--numbers);
-  color: var(--sea);
-  background: #d8f3ea;
+  color: var(--blue-text);
+  background: var(--tint-strong);
   padding: 3px 8px;
   border-radius: 6px;
 }
@@ -512,7 +535,7 @@ select:hover {
 .selected {
   margin-top: 10px;
   font-size: 13px;
-  color: var(--sea);
+  color: var(--blue-text);
   overflow-wrap: anywhere;
 }
 .selected strong:last-child {
@@ -546,7 +569,7 @@ select:hover {
   flex: 1;
   min-height: 95px;
   scrollbar-width: thin;
-  scrollbar-color: #d4e1e3 transparent;
+  scrollbar-color: var(--border) transparent;
   padding: 0 calc(var(--pad) - 9px) 5px;
 }
 .rank-list p {
@@ -557,7 +580,7 @@ button.rank-row {
   min-height: 48px;
   border-radius: 0;
   padding: 9px;
-  border-top: 1px solid #eaf0f0;
+  border-top: 1px solid #eaf0f9;
   font-weight: 450;
   color: var(--ink);
 }
@@ -568,8 +591,8 @@ button.rank-row[aria-pressed='true'] {
   border-radius: 6px;
 }
 button.rank-row[aria-pressed='true'] {
-  box-shadow: inset 3px 0 var(--sea);
-  color: var(--sea);
+  box-shadow: inset 3px 0 var(--blue);
+  color: var(--blue-text);
   font-weight: 650;
 }
 button.rank-row:focus-visible {
@@ -590,35 +613,29 @@ button.rank-row:focus-visible {
   color: var(--muted);
 }
 .rank-row i,
-.info-note i {
+.unchanged-area i {
   display: inline-block;
   flex: none;
   width: 11px;
   height: 11px;
   border-radius: 3px;
 }
-.info-note {
+.unchanged-area {
   border-top: 1px solid var(--line);
   padding: 14px var(--pad);
-  background: #f8fbfb;
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--muted);
-}
-.info-note div {
-  margin-bottom: 6px;
+  background: var(--paper);
   color: var(--ink);
   font-size: 13px;
   font-weight: 550;
 }
-.info-note i {
+.unchanged-area i {
   margin-right: 8px;
   background: #d7dfdb;
 }
 .segmented {
   display: flex;
   gap: 3px;
-  background: #edf3f4;
+  background: var(--tint);
   padding: 4px;
   border-radius: 10px;
 }
@@ -631,13 +648,13 @@ button.rank-row:focus-visible {
 }
 .segmented button[aria-pressed='true'] {
   background: white;
-  box-shadow: 0 1px 5px #10334418;
+  box-shadow: 0 1px 5px #0f28521c;
   font-weight: 650;
-  color: var(--sea);
+  color: var(--blue);
 }
 .direction {
   margin-bottom: 18px;
-  background: #e6f1ef;
+  background: var(--tint-strong);
 }
 .beta {
   font-size: 11px;
@@ -661,7 +678,7 @@ button.rank-row:focus-visible {
 }
 .cover img {
   width: 84%;
-  filter: drop-shadow(0 14px 14px #14495c17);
+  filter: drop-shadow(0 14px 14px #1d468717);
   margin-bottom: 25px;
 }
 .cover h1 {
@@ -680,7 +697,7 @@ button.rank-row:focus-visible {
   background: white;
   border: 1px solid var(--line);
   border-radius: 18px;
-  box-shadow: 0 15px 42px #1539490e;
+  box-shadow: 0 15px 42px #0f285213;
 }
 .welcome .project-dialog:has(.class-set) {
   width: min(600px, 100%);
@@ -693,10 +710,15 @@ button.rank-row:focus-visible {
   border: 0;
   border-radius: 16px;
   padding: 25px;
-  box-shadow: 0 15px 60px #04223428;
+  box-shadow: 0 15px 60px #0f28522b;
 }
-.land-dialog::backdrop {
-  background: #0c2b40a1;
+.land-dialog::backdrop,
+.cloud-dialog::backdrop {
+  background: var(--backdrop);
+  backdrop-filter: blur(5px);
+}
+.land-dialog a {
+  color: var(--blue);
 }
 .land-dialog h2,
 .project-dialog h2 {
@@ -737,14 +759,14 @@ button.rank-row:focus-visible {
   width: 100%;
   display: flex;
   flex-direction: column;
-  border: 1.5px dashed #88bfb5;
+  border: 1.5px dashed var(--border-hover);
   border-radius: 12px;
-  background: #f3faf8;
+  background: var(--paper);
   padding: 25px 8px;
 }
 .drop.over {
-  background: #d6f6ed;
-  border-color: var(--sea);
+  background: var(--tint-strong);
+  border-color: var(--blue);
 }
 .drop > * {
   pointer-events: none;
@@ -826,7 +848,7 @@ td:first-child,
 th {
   position: sticky;
   left: 0;
-  background: #eff5f5;
+  background: var(--tint);
   font-weight: 600;
 }
 th {
@@ -844,7 +866,7 @@ td button {
   color: var(--ink);
 }
 td button:hover:not(:disabled) {
-  outline: 2px solid var(--sea);
+  outline: 2px solid var(--blue);
 }
 @media (max-width: 1140px) {
   .land-top {
@@ -992,6 +1014,8 @@ td button:hover:not(:disabled) {
   .brand img {
     width: 27px;
     height: 27px;
+    padding: 4px;
+    border-radius: 7px;
   }
   .actions .import,
   .export summary {
@@ -1092,7 +1116,7 @@ td button:hover:not(:disabled) {
   cursor: pointer;
   font-size: 13px;
 }
-.clcd-option input { margin: 0; accent-color: var(--sea); }
+.clcd-option input { margin: 0; }
 /* 文件列表单独滚动，提示紧邻提交按钮。 */
 .project-dialog .file-set { position: relative; }
 .file-row { display: flex; align-items: center; gap: 6px; padding: 0 4px; border-radius: 8px; }
@@ -1130,4 +1154,47 @@ td button:hover:not(:disabled) {
 @media (max-width: 600px) {
   .land-top .modes button svg { display: none; }
   .land-top .modes button { font-size: 12px; padding-inline: 1px; }
+}
+
+.trend-controls {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.trend-menu { position: relative; min-width: 0; }
+.trend-menu summary {
+  display: flex;
+  justify-content: space-between;
+  min-width: 86px;
+  max-width: 240px;
+  border: 1px solid var(--border);
+  padding: 7px 11px;
+  border-radius: 7px;
+}
+.trend-menu summary::-webkit-details-marker { display: none; }
+.trend-menu summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trend-list {
+  position: absolute;
+  z-index: 15;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 215px;
+  padding: 10px;
+  max-height: min(55dvh, 430px);
+  overflow: auto;
+  background: white;
+  border: 1px solid var(--line);
+  box-shadow: var(--lift);
+  border-radius: 9px;
+}
+.trend-list small { display: block; padding: 4px 7px; }
+.trend-list label { display: flex; align-items: center; gap: 8px; padding: 7px; cursor: pointer; overflow-wrap: anywhere; }
+.trend-list label:hover { background: var(--tint); }
+@media (max-width: 760px) {
+  .chart-context { padding: 7px 10px; gap: 6px 10px; }
+  .trend-controls { width: 100%; justify-content: space-between; }
+  .trend-list { left: 0; right: auto; }
+  .trend-controls .segmented button { padding: 6px 8px; }
 }

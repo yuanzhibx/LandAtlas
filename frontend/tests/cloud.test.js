@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import {
   initial,
   validRun,
+  checkYears,
+  blockFraction,
+  atlasPercent,
   handoff,
   verifyCloud,
   stages,
@@ -106,4 +109,105 @@ test('莱芜区两期本机成果保留地区来源，混入钢城区时拒绝�
   assert.equal(bundle.meta.cloud.local, true)
   localRuns[2025].export.project = 'local:gangcheng'
   await assert.rejects(() => handoff(plan, localRuns, '莱芜区', get), /不同项目/)
+})
+
+
+test('一键检验逐年串行执行，复用有效阶段，绝不提前生成图谱', async () => {
+  const work = structuredClone(runs)
+  const next = structuredClone(plan)
+  next.periods[0].seed++
+  next.samples.push({ year: 2025, role: 'test', parcel: '新测试地块' })
+  const calls = []
+  const current = (stage, year) => validRun(next, work, year, stage)
+  const submit = async (stage, year) => {
+    calls.push([year, stage])
+    const parent = current(stages[stages.indexOf(stage) - 1], year)?.id
+    return work[year][stage] = {
+      id: '新' + year + stage, state: '成功', parent, signature: fingerprint(next, year, stage),
+    }
+  }
+  await checkYears([2020, 2025], current, submit, () => false, assert.fail)
+  assert.deepEqual(calls, [[2020, 'validate'], [2020, 'test'], [2025, 'test']])
+  assert.ok(current('test', 2020) && current('test', 2025))
+  assert.equal(current('export', 2020), null)
+  await checkYears([2020, 2025], current, assert.fail, () => false, assert.fail)
+})
+
+test('某年验证失败后继续其他年份，重试只补失败年份的缺失阶段', async () => {
+  const done = new Set(), calls = [], errors = []
+  const current = (stage, year) => done.has(year + stage)
+  const submit = async (stage, year) => {
+    calls.push(year + stage)
+    if (year === 2020 && stage === 'validate' && !errors.length)
+      return { state: '失败', detail: '缺少验证样本' }
+    done.add(year + stage)
+    return { state: '成功' }
+  }
+  const run = () => checkYears([2020, 2025], current, submit, () => false,
+    (year, stage, e) => errors.push([year, stage, e.message]))
+  await run()
+  assert.deepEqual(errors, [[2020, 'validate', '缺少验证样本']])
+  assert.deepEqual(calls, ['2020preview', '2020validate', '2025preview', '2025validate', '2025test'])
+  calls.length = 0
+  await run()
+  assert.deepEqual(calls, ['2020validate', '2020test'])
+})
+
+test('取消、离开工作区或轮询中断后不再提交独立测试', async () => {
+  for (const reason of ['取消', '离开', '中断']) {
+    let stopped = false
+    const calls = []
+    await checkYears([2020, 2025], stage => stage === 'preview', async (stage, year) => {
+      calls.push([year, stage])
+      stopped = reason !== '取消'
+      if (reason === '中断') throw Error('服务中断')
+      return { state: reason === '取消' ? '已取消' : '成功' }
+    }, () => stopped, (year, stage, e) => assert.equal(e.message, '服务中断'))
+    assert.deepEqual(calls, [[2020, 'validate']])
+  }
+})
+
+test('莱芜课堂重复检验保留分类图，复用时也逐年报告进度', async () => {
+  const current = (stage, year) => validRun(plan, runs, year, stage)
+  for (let i = 0; i < 2; i++) {
+    const done = []
+    await checkYears([2020, 2025], current, assert.fail, () => false, assert.fail,
+      (year, stage) => done.push(year + stage))
+    assert.deepEqual(done, ['2020preview', '2020validate', '2020test', '2025preview', '2025validate', '2025test'])
+    assert.ok(current('export', 2020) && current('export', 2025))
+  }
+})
+
+test('莱芜区只读取匹配的本机文件，缺少或损坏的年份从任务目录补取', async () => {
+  const work = structuredClone(runs)
+  for (const chain of Object.values(work)) chain.export.project = 'local:laiwu'
+  const files = cells.map((a, i) => new File([geoTiff(g, k => a[k], 0)], (2020 + i * 5) + '.tif'))
+  const cache = { '2020export': files[0], '2025export': files[1] }
+  const steps = []
+  const bundle = await handoff(plan, work, '莱芜区', assert.fail, { cache, onFile: n => steps.push(n) })
+  assert.deepEqual(steps, [1, 2])
+  assert.deepEqual(bundle.files.map(f => f.file.size), files.map(f => f.size))
+  work[2020].export.id = 'new'
+  const calls = []
+  const get = path => { calls.push(path); return files[0] }
+  await handoff(plan, work, '莱芜区', get, { cache })
+  assert.deepEqual(calls, ['jobs/new/file'])
+  cache.new = new File(['broken'], 'broken.tif')
+  await handoff(plan, work, '莱芜区', get, { cache })
+  assert.equal(calls.length, 2)
+  const changed = structuredClone(plan)
+  changed.periods[0].trees++
+  await assert.rejects(handoff(changed, work, '莱芜区', get, { cache }), /先完成/)
+})
+
+test('首次计算和复用均按实际阶段递增，最后一张图完成地类映射才达到百分之百', () => {
+  assert.equal(blockFraction({ state: '排队' }), 0)
+  assert.equal(blockFraction({ state: '本机分类', detail: '18/36' }), 0.5)
+  assert.ok(blockFraction({ state: '校验', detail: '36/36' }) < 1)
+  assert.equal(atlasPercent([1, 0.5], 2, 0, 0), 60)
+  for (const years of [[], [1], [1, 1]]) {
+    const steps = Array.from({length: 8}, (_, n) => atlasPercent(years, 2, Math.min(2, n), Math.max(0, n - 2)))
+    assert.ok(steps.every((p, i) => i === 0 || p > steps[i - 1]))
+    assert.equal(steps.at(-1), 100)
+  }
 })

@@ -10,7 +10,7 @@ import pytest
 import rasterio
 from ee.apitestcase import ApiTestCase
 from fastapi.testclient import TestClient
-from . import engine
+from . import BASE_URL, engine
 from .schema import Plan, Sample, grid, check_labels, Issue, projection
 from .jobs import Task, Jobs, message
 
@@ -58,7 +58,7 @@ def plan():
 
 def test_local_sample(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "SAMPLE", tmp_path)
-    client = TestClient(app.app, base_url="http://127.0.0.1:8765")
+    client = TestClient(app.app, base_url=BASE_URL)
     url = "/api/local-sample"
     assert client.get(url).json() is None
     region = {"product": "CLCD", "years": [2000, 2025]}
@@ -77,7 +77,7 @@ def test_local_sample(tmp_path, monkeypatch):
 
 
 def test_local(plan):
-    c = TestClient(app.app, base_url="http://127.0.0.1:8765")
+    c = TestClient(app.app, base_url=BASE_URL)
     assert c.post("/api/estimate", json={}).status_code == 403
     c.headers["X-LandAtlas"] = "3"
     assert c.post("/api/estimate", json=plan.model_dump(mode="json")).json()["w"] == 107
@@ -339,7 +339,7 @@ def test_geoserver_classification_only(plan, tmp_path, monkeypatch):
     jobs.update(job)
     raster = jobs.root / (key + ".tif")
     raster.touch()
-    c = TestClient(app.app, base_url="http://127.0.0.1:8765", headers={"X-LandAtlas": "3"})
+    c = TestClient(app.app, base_url=BASE_URL, headers={"X-LandAtlas": "3"})
     assert c.post(f"/api/jobs/{key}/publish").status_code == 400
 
     calls = []
@@ -497,7 +497,7 @@ def test_dirty_import(plan, change, expected):
     # 提示必须能指出出错位置。失败时不得写任务或联系云端。
     doc = plan.model_dump(mode="json")
     change(doc)
-    client = TestClient(app.app, base_url="http://127.0.0.1:8765", headers={"X-LandAtlas": "3"})
+    client = TestClient(app.app, base_url=BASE_URL, headers={"X-LandAtlas": "3"})
     r = client.post("/api/check-import", json=doc)
     assert r.status_code in (400, 422), r.status_code
     assert expected in r.json()["detail"]
@@ -704,7 +704,7 @@ def test_laiwu_draft_and_preflight(classroom_data, tmp_path, monkeypatch):
     assert not work.samples and len(work.classes) == 4
     work.classes = classroom_data.classes
     work.samples = [s.model_copy(update={"year": y}) for y in (2020, 2025) for s in classroom_data.samples]
-    client = TestClient(app.app, base_url="http://127.0.0.1:8765", headers={"X-LandAtlas": "3"})
+    client = TestClient(app.app, base_url=BASE_URL, headers={"X-LandAtlas": "3"})
     assert client.get("/api/laiwu").json()["project"] == "local:laiwu"
     doc = work.model_dump(mode="json")
     assert client.post("/api/laiwu/check-import", json=doc).json() == doc
@@ -748,3 +748,49 @@ def test_laiwu_large_grid_only_for_checked_boundary(monkeypatch, plan):
     work.area = plan.area
     with pytest.raises(Issue, match="莱芜区"):
         gc.check_plan(work, "laiwu")
+
+
+def test_repeat_only_for_local_laiwu(classroom_data, tmp_path, monkeypatch):
+    from . import gangcheng as gc
+
+    work = classroom_data
+    work.periods = [work.periods[0], work.periods[-1]]
+    work.periods[0].trees = 5
+    monkeypatch.setattr(gc, "directory", lambda region: tmp_path)
+    monkeypatch.setattr(gc.reference, "counties", lambda: {
+        code: {"geometry": work.area} for code in ("370116", "370117")
+    })
+    runner = Jobs(tmp_path / "jobs")
+
+    def run(stage, parent=""):
+        t = Task(plan=work, year=2020, stage=stage, parent=parent, confirmed=True)
+        key = runner.submit(t, project)
+        runner.pool.submit(lambda: None).result(timeout=30)
+        return runner.get(key)
+
+    try:
+        project = gc.PROJECT
+        valid = run("validate", run("preview")["id"])
+        assert run("test", valid["id"])["state"] == "成功"
+        assert "测试地块已用于" in run("test", valid["id"])["detail"]
+
+        project = "local:laiwu"
+        with rasterio.open(tmp_path / "S2_2020.tif", "r+") as ds:
+            ds.update_tags(district="370116")
+        tasks = set()
+        for features in (["NDVI", "NDWI"], ["NDVI", "NDWI"], ["NDVI", "NDWI", "NDBI"]):
+            work.periods[0].features = features
+            valid = run("validate", run("preview")["id"])
+            test = run("test", valid["id"])
+            assert test["state"] == "成功", test["detail"]
+            assert test["result"]["test"]["classroom"]
+            tasks.add(test["result"]["test"]["task"])
+        assert len(tasks) == 3
+        exported = run("export", test["id"])
+        assert exported["state"] == "成功" and exported["result"]["test"]["classroom"]
+
+        # 单次运行内，训练与测试仍不能重复使用同一个位置。
+        work.samples[-1].geometry = work.samples[0].geometry
+        assert run("test", valid["id"])["state"] == "失败"
+    finally:
+        runner.pool.shutdown()

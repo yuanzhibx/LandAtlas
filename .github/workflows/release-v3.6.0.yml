@@ -1,0 +1,64 @@
+name: LandAtlas v3.6.0 release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-v3.6.0.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'yuanzhibx/LandAtlas'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test and build
+        working-directory: frontend
+        run: |
+          test "$(node -p 'require("./package.json").version')" = 3.6.0
+          npm ci --ignore-scripts
+          npm test
+          npm run build
+      - name: Package tracked sources and compiled front end
+        run: |
+          test "$(grep -m1 '^## ' CHANGELOG.md)" = '## LandAtlas V3.6.0 · 六图总览与多年份一键检验'
+          mkdir LandAtlas-v3.6.0
+          git archive HEAD -- README.md CHANGELOG.md run.py backend docs frontend *.command | tar -x -C LandAtlas-v3.6.0
+          cp -R frontend/dist-v3 LandAtlas-v3.6.0/frontend/
+          test -x LandAtlas-v3.6.0/start-landatlas.command
+          test -s LandAtlas-v3.6.0/run.py
+          test "$(cat LandAtlas-v3.6.0/backend/port.txt)" = 6657
+          for image in cover start transfer charts ranking; do
+            test -s "LandAtlas-v3.6.0/docs/readme/$image.png"
+          done
+          # 为中文文件名写入 UTF-8 标识，保留 macOS 启动脚本的执行权限。
+          python3 -m zipfile -c LandAtlas-v3.6.0.zip LandAtlas-v3.6.0
+          awk '/^## / { if (++section == 2) exit; next } section == 1 { print }' CHANGELOG.md > notes.md
+          grep -q '^\*\*发布日期' notes.md
+          test -s LandAtlas-v3.6.0/frontend/dist-v3/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: landatlas-release
+          path: |
+            LandAtlas-v3.6.0.zip
+            notes.md
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: landatlas-release
+      - name: Publish v3.6.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v3.6.0" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release create v3.6.0 LandAtlas-v3.6.0.zip --repo "$GITHUB_REPOSITORY" --verify-tag --title "LandAtlas V3.6.0 · 六图总览与多年份一键检验" --notes-file notes.md

@@ -312,7 +312,7 @@ defineExpose({ save, reset })
   display: block;
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 2px 3px #183b4830);
+  filter: drop-shadow(0 2px 3px #1d46872b);
 }
 .geo-image.magnified canvas {
   image-rendering: pixelated;
@@ -329,7 +329,7 @@ defineExpose({ save, reset })
 .tools,
 output {
   position: absolute;
-  color: #24435b;
+  color: #253f68;
 }
 .north {
   display: grid;
@@ -358,9 +358,9 @@ output {
   bottom: 17px;
   display: grid;
   border-radius: 7px;
-  box-shadow: 0 2px 10px #13364a1a;
+  box-shadow: var(--lift);
   overflow: hidden;
-  border: 1px solid #d4dfe5;
+  border: 1px solid var(--border);
 }
 .tools button {
   display: grid;
@@ -375,10 +375,14 @@ output {
   font-weight: 450;
 }
 .tools button + button {
-  border-top: 1px solid #dee6ea;
+  border-top: 1px solid var(--line);
 }
 .tools button:hover {
-  background: #deeeee;
+  color: var(--blue);
+  background: var(--tint);
+}
+.tools button:focus-visible {
+  outline-offset: -3px;
 }
 output {
   bottom: 15px;
@@ -391,7 +395,7 @@ output {
   pointer-events: none;
   padding: 7px 10px;
   background: #ffffffef;
-  box-shadow: 0 1px 5px #1232;
+  box-shadow: var(--lift);
   border-radius: 5px;
   font-size: 13px;
   max-width: 76%;

@@ -3,6 +3,12 @@ set -eu
 cd "$(dirname "$0")"
 export PATH="/opt/homebrew/opt/node@22/bin:/opt/homebrew/bin:$PATH"
 umask 077
+base="http://127.0.0.1:$(<backend/port.txt)"
+# 重复双击时沿用已有服务，避免第二个进程重复初始化任务。
+if /usr/bin/curl --noproxy '*' --max-time 3 -fsS "$base/" 2>/dev/null | /usr/bin/grep -q '<title>土地利用变化图谱</title>'; then
+  echo "LandAtlas 已启动，请在浏览器打开 $base/"
+  exit 0
+fi
 landatlas_config="${LANDATLAS_HOME:-$HOME/.landatlas}/geoserver.env"
 if [[ -r "$landatlas_config" ]]; then
   source "$landatlas_config"
@@ -22,5 +28,5 @@ fi
 if [[ ! -f frontend/dist-v3/index.html ]]; then
   (cd frontend && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
 fi
-echo "LandAtlas V3.5.0 · 请在浏览器打开 http://127.0.0.1:${LANDATLAS_PORT:-8765} ，按 Control+C 停止。"
+echo "LandAtlas V3.6.0 · 请在浏览器打开 $base/ ，按 Control+C 停止。"
 exec .venv/bin/python -m backend.app

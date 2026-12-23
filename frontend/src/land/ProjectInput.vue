@@ -15,15 +15,25 @@ import AtlasIcon from './AtlasIcon.vue'
 const Workspace=defineAsyncComponent(()=>import('./cloud/Workspace.vue'))
 const startRegion = ref(''), referenceCatalog = shallowRef(null)
 const opened=ref(false),cloudWindow=ref(),cloudMeta=shallowRef(null),importError=ref('')
-async function receive(bundle) {
+const importUnits = ref(0)
+async function receive(bundle, cacheKey, fetched) {
   importError.value=''
   await restore(bundle)
   if(error.value) {
+    // 内容损坏但文件头正常时，下一次打开从本机任务文件恢复。
+    if (cacheKey) storage(cacheKey, null).catch(() => {})
     importError.value=error.value
     const reason=error.value
     clear()
     error.value=reason
-  } else cloudWindow.value?.close()
+  } else {
+    // 完整校验通过后才覆盖该草稿的课堂缓存。浏览器空间不足时仍有本机任务文件。
+    if (cacheKey && fetched) {
+      const cache = Object.fromEntries(bundle.meta.cloud.records.map((r, i) => [r.task, bundle.files[i].file]))
+      storage(cacheKey, cache).catch(() => {})
+    }
+    cloudWindow.value?.close()
+  }
 }
 // 本机已有的分类成果和离线练习放在导入页，避免把分类图误当成卫星影像。
 const localOptions = shallowRef(null)
@@ -296,8 +306,14 @@ function bundle() {
     }),
   }
 }
+// 栅格解码与地类映射占用主线程，完成每一步后允许浏览器先绘制进度。
+async function imported() {
+  importUnits.value++
+  await new Promise(resolve => setTimeout(resolve, 0))
+}
 async function read(meta = null) {
   error.value = ''
+  importUnits.value = 0
   busy.value = true
   try {
     const dates = files.value.map((f) => f.year)
@@ -314,6 +330,7 @@ async function read(meta = null) {
       let f
       try {
         const laiwu = meta?.cloud?.local && meta.cloud.records?.every(r => r.project === 'local:laiwu')
+        // 首期确定参考网格。后续各期必须与它对齐，才能用相同的数组下标比较同一位置。
         f = await readTif(await file.arrayBuffer(), frames[0]?.grid, raw.value, laiwu)
         if (raw.value ? !f.valid.some(Boolean) : !f.values.some(Number.isFinite))
           throw Error('没有有效像元，请核对缺测值和裁剪范围。')
@@ -328,9 +345,11 @@ async function read(meta = null) {
           if (values.size > 256) throw rasterError(file, year, Error('地类超过 256 种，请先合并类别，连续影像请选择监督分类。'))
         }
       frames.push({ ...f, year })
+      if (meta?.cloud?.local && opened.value) await imported()
     }
     checkOverlap(frames, raw.value)
     verifyCloud(meta,frames)
+    if (meta?.cloud?.local && opened.value) await imported()
     if (!raw.value && !values.size) throw Error('找不到有效像元。')
     classes.value = []
     if (meta) setClasses(meta.classes)
@@ -422,6 +441,8 @@ async function forget() {
     await storage('gee-steel-archive', null)
     await storage('laiwu-work', null)
     await storage('laiwu-assisted-work', null)
+    await storage('laiwu-work-atlas', null)
+    await storage('laiwu-assisted-work-atlas', null)
     await storage('gee-laiwu-archive', null)
     await updateSlots()
     saved.value = '已清除本机缓存。'
@@ -597,6 +618,7 @@ async function prepare(auto = false) {
     if (raw.value && dict.length < 2) throw Error('请至少设置两个训练类别。')
     const reports = [],
       frames = new Map()
+    // 原始影像按年用样本分类，已有分类图只需映射原值。两条路径都把地类索引按年份存入 frames。
     if (raw.value) checkSamples(samples.value, loaded.value, dict)
     for (const f of loaded.value) {
       if (raw.value) {
@@ -606,6 +628,7 @@ async function prepare(auto = false) {
         reports.push(res.report)
         frames.set(f.year, res.data)
       } else frames.set(f.year, classifyGrid(f.values, dict))
+      if (cloudMeta.value?.local && opened.value) await imported()
     }
     prepared.value = {
       classes: dict,
@@ -879,7 +902,7 @@ async function prepare(auto = false) {
   </section>
   <dialog ref="cloudWindow" class="cloud-dialog" @close="opened=false;updateSlots()" @cancel.prevent="!busy && cloudWindow.close()">
     <div v-if="!opened" class="cloud-opening" role="status">正在读取影像清单…</div>
-    <Workspace v-else :start-region="startRegion" :reference-catalog="referenceCatalog"
+    <Workspace v-else :start-region="startRegion" :reference-catalog="referenceCatalog" :import-units="importUnits"
       @region-change="importError = ''" :existing="active?.meta?.cloud ? active.meta : null" :busy="busy" :import-error="importError" @apply="receive" @close="cloudWindow.close()"/>
   </dialog>
 </template>

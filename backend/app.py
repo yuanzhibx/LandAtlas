@@ -23,7 +23,7 @@ from google.cloud import storage
 from google.oauth2.credentials import Credentials
 from pydantic import Field
 
-from . import gangcheng
+from . import HOST, PORT, gangcheng
 from .engine import BANDS, tiles
 from .reference import render_file, router as reference_router
 from .transport import EarthTransport
@@ -601,8 +601,8 @@ if __name__ == "__main__":
     os.umask(0o077)
     uvicorn.run(
         app,
-        host="127.0.0.1",
-        port=int(os.getenv("LANDATLAS_PORT", "8765")),
+        host=HOST,
+        port=PORT,
         access_log=False,
         proxy_headers=False,
     )

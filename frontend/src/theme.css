@@ -1,0 +1,12 @@
+/* 封面和分析界面共用主题色。地类、转移方向等数据用色由图例单独控制。 */
+:root {
+  --ink: #0a1932;
+  --ink-hover: #153567;
+  --blue: #215fdf;
+  --muted: #425673;
+  --paper: #f6faff;
+  --border: #c4d2e6;
+  --border-hover: #7096d0;
+  --grid: #6389c319;
+  --backdrop: #14294a42;
+}

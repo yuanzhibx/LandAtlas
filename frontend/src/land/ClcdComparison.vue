@@ -146,8 +146,7 @@ function save() {
 </template>
 <style scoped>
 .choices { max-height: 145px; overflow-y: auto; padding: 10px; background: var(--tint); border-radius: 8px; }
-.choices input { accent-color: var(--sea); }
-.change-summary { border-left: 3px solid var(--sea); margin-top: 16px; padding: 1px 12px; background: var(--tint); }
+.change-summary { border-left: 3px solid var(--blue); margin-top: 16px; padding: 1px 12px; background: var(--tint); }
 .compare-table { overflow-x: auto; }
 .compare-table table { width: 100%; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .compare-table td, .compare-table th { padding: 9px 6px; text-align: right; }

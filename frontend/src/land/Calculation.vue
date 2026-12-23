@@ -52,7 +52,7 @@ defineExpose({ open: () => dialog.value.showModal() })
 <style scoped>
 .calculation { width: min(580px, 95vw); overflow-wrap: anywhere; }
 section { border-top: 1px solid var(--line); padding: 12px 0; line-height: 1.7; }
-section strong { color: var(--sea); }
+section strong { color: var(--blue-text); }
 section div { font-size: clamp(14px, 2vw, 17px); }
 section p { margin: 0; }
 .example-calc { background: var(--tint); border: none; padding: 12px 16px; border-radius: 10px; }

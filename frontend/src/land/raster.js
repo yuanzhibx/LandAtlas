@@ -40,10 +40,12 @@ export async function readTif(buffer, base, raw = false, laiwu = false) {
   if (w * h > (regional ? 32000000 : 16000000) || w * h * bands > 40000000 || w > 10000 || h > 10000)
     throw Error('影像较大，请先裁剪研究区。')
   if (!raw && bands !== 1) throw Error('分类成果应为单波段，请检查数据入口。')
+  // 北向上网格的 dy 为负。取绝对值后将平方米换算为公顷，例如 30 米见方的像元占 0.09 公顷。
   const grid = { epsg, x, y, dx, dy, w, h, bands, area: Math.abs(dx * dy) / 10000 }
   checkGrid(grid, base)
   const nd = im.getGDALNoData(),
     layers = await im.readRasters()
+  // 各波段共用一张有效性掩膜，任一波段缺测就排除该像元。
   const valid = new Uint8Array(w * h).fill(1)
   for (const [i, band] of layers.entries()) {
     if (band.length !== w * h) throw Error('波段数据不完整，请重新导出影像。')
