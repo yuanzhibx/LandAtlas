@@ -29,7 +29,7 @@ const online = location.hostname === 'yuanzhibx.github.io'
 const exportMenu = ref(),
   about = ref()
 const direction = ref('gain')
-const navigation = { annual: '地类现状', transfer: '转移图谱', balance: '涨落势图谱', pattern: '三期模式' }
+const navigation = { annual: '地类现状', transfer: '转移图谱', balance: '涨落势图谱', pattern: '三期模式', charts: '图表总览' }
 const active = computed(() => (['gain', 'loss'].includes(mode.value) ? 'balance' : mode.value))
 const project = shallowRef(null),
   frame = shallowRef(null),
@@ -175,6 +175,7 @@ function openProject(value) {
   saveStatus.value = value.sample || value.example ? '示例项目，可下载完整项目' : '正在保存项目'
   frame.value = null
   project.value = value
+  chartPage.value = false
   mode.value = 'transfer'
   direction.value = 'gain'
   first.value = value.years[0]
@@ -208,6 +209,12 @@ function setPeriod(next) {
   last.value = next.at(-1)
 }
 function setMode(key) {
+  // 图表页复用两期分析，保留原有涨落方向和分区。
+  chartPage.value = key === 'charts'
+  if (chartPage.value) {
+    if (!annual.value && !three.value) return
+    key = 'transfer'
+  }
   if (key === 'gain' || key === 'loss') direction.value = key
   const next = key === 'balance' ? direction.value : key
   if (mode.value === next) return
@@ -454,10 +461,10 @@ async function exportPackage(){
     else packError.value=e.message||'生成失败，请缩小研究区后重试。'
   }finally{packing.value=false}
 }
-const charts=ref()
+const chartPage = ref(false)
 const chartReady=computed(()=>canExport.value && !annual.value && !three.value && result.value?.total>0)
 const canExport = computed(() => Boolean(frame.value && !busy.value))
-watch([mode, project, busy, focus, start], () => {
+watch([chartPage, mode, project, busy, focus, start], () => {
   if (exportMenu.value) exportMenu.value.open = false
 })
 function closeExport(e) {
@@ -486,7 +493,7 @@ function download(type) {
         <button
           v-for="(name, k) in navigation"
           :key="k"
-          :aria-pressed="active === k"
+          :aria-pressed="(chartPage ? 'charts' : active) === k"
           :disabled="k === 'pattern' && dates.length < 3"
           :title="k === 'pattern' && dates.length < 3 ? '至少需要三个年份' : name"
           @click="setMode(k)"
@@ -496,7 +503,6 @@ function download(type) {
         </button>
       </nav>
       <div v-if="project" class="actions">
-        <button :disabled="!chartReady" :title="chartReady?'四图总览':'请选择有共同有效面积的两期转移或涨落势图谱'" @click="charts.open()">图表<span>总览</span></button>
         <button class="research-open" aria-label="研究工具" :disabled="!canExport" @click="openLab('过程')">
           研究<span>工具</span>
         </button>
@@ -516,7 +522,7 @@ function download(type) {
             <button style="background:#d6f5ea;color:#104a40" :disabled="!chartReady || packing" @click="exportPackage">一键导出科研成果包<small>ZIP</small></button>
             <p v-if="!chartReady">四图和成果包请切换至两期转移或涨落势图谱。</p>
             <p v-else>两期全区成果含地图、图表、Excel、CSV 和栅格，保留分区筛选。</p>
-            <button :disabled="!chartReady" @click="exportMenu.open=false;charts.open()">四图总览与单图<small>PNG / SVG</small></button>
+            <button :disabled="!chartReady" @click="exportMenu.open=false;setMode('charts')">四图总览与单图<small>PNG / SVG</small></button>
             <button :disabled="!canExport || legend.length > 100" @click="download('map')">
               <AtlasIcon name="image" />
               研究区全图
@@ -558,8 +564,8 @@ function download(type) {
       </div>
       <ProjectInput ref="importPanel" @apply="openProject" />
     </main>
-    <main v-else class="land-work">
-      <section class="land-view" aria-label="研究区地图">
+    <main v-else :class="chartPage ? 'chart-page' : 'land-work'">
+      <section v-show="!chartPage" class="land-view" aria-label="研究区地图">
         <div class="viewport">
           <MapSheet
             v-if="frame"
@@ -593,7 +599,7 @@ function download(type) {
         </div>
         <YearStrip :dates="dates" :period="selectedYears" @change="setPeriod" />
       </section>
-      <aside v-if="frame && !busy" class="land-side">
+      <aside v-show="!chartPage" v-if="frame && !busy" class="land-side">
         <div class="totals">
           <div v-if="active === 'balance'" class="segmented direction" role="group" aria-label="涨落方向">
             <button :aria-pressed="mode === 'gain'" @click="setMode('gain')">
@@ -734,7 +740,18 @@ function download(type) {
         :region="region" :mode="mode" :unit="settings.unit" :area="area" :total="denominator"
         :changed="changed" :selected="selected" :first-row="rows.find(row => row.count)"
         :start-class="three && start >= 0 ? classes[start].name : ''" :clcd="project.clcd" :format-area="unit" />
-      <ChartBoard v-if="chartReady" ref="charts" :result="result" :classes="classes" :area="area" :unit="settings.unit" :styles="settings.styles" :years="[first,last]" :region="region"/>
+      <section v-if="chartPage" class="chart-content" aria-label="图表总览">
+        <div class="chart-context">
+          <strong>{{ project.name }}</strong>
+          <select v-if="zones" v-model.number="zone" aria-label="图表统计分区">
+            <option v-for="z in zones.zones" :key="z.id" :value="z.id">{{ z.name }}</option>
+          </select>
+          <span>{{ first }} — {{ last }} 年 · {{ settings.unit }}</span>
+        </div>
+        <ChartBoard v-if="chartReady"  :result="result" :classes="classes" :area="area" :unit="settings.unit" :styles="settings.styles" :years="[first,last]" :region="region"/>
+        <p v-else role="status">{{ error || '正在计算两期图表…' }}</p>
+        <YearStrip :dates="dates" :period="selectedYears" @change="setPeriod" />
+      </section>
       <AnalysisTable
         v-if="frame"
         ref="table"

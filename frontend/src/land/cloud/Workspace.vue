@@ -32,11 +32,12 @@ const localData = ref(null)
 const localRegion = computed(() => localData.value?.region || '')
 const local = computed(() => !!localRegion.value)
 const catalog = computed(() => localData.value ?? regions)
-// 辅助版单独保存修改和运行记录，普通入口继续使用用户原来的草稿。
-const assistedLink = new URLSearchParams(window.location.search).get('samples') === 'assisted'
-const assisted = computed(() => assistedLink && localRegion.value === 'laiwu')
+// 莱芜区辅助标注和个人原稿分别保存修改与运行记录。
+const sampleMode = new URLSearchParams(window.location.search).get('samples')
+const assistedLink = ref(sampleMode === 'assisted')
+const assisted = computed(() => assistedLink.value && localRegion.value === 'laiwu')
 function workSlot(region) {
-  if (assistedLink && region === 'laiwu') return 'laiwu-assisted-work'
+  if (assistedLink.value && region === 'laiwu') return 'laiwu-assisted-work'
   return (region || 'gee') + '-work'
 }
 const slot = computed(() => workSlot(localRegion.value))
@@ -445,7 +446,7 @@ function confirmChange(work = state.value) {
 }
 function activate(work, data = null) {
   // 两条流程各自保存计划和任务。撤销栈、编辑中的地块和上传文件也不能跨研究区复用。
-  if (local.value) drafts.set(localRegion.value, state.value)
+  if (local.value) drafts.set(slot.value, state.value)
   else cloudDraft = state.value
   auto = false
   index.value = 0
@@ -474,16 +475,17 @@ function activate(work, data = null) {
 async function loadLocal(region) {
   // 缺失或损坏时保留当前选区。读取失败不能当成空草稿写回，以免覆盖课前标注。
   const { code, name } = classrooms[region]
-  const [data, old] = await Promise.all([
-    api(region), drafts.get(region) ?? storage(workSlot(region)).catch(() => {
-      throw Error('无法读取' + name + '的标注，请检查浏览器存储后重试。')
-    }),
-  ])
+  const data = await api(region)
+  // 莱芜区默认显示课前标注，原稿无论是否有任务记录都单独保留。
+  if (region === 'laiwu') assistedLink.value = sampleMode !== 'original' && !!data.hasAssisted
+  const old = drafts.get(workSlot(region)) ?? await storage(workSlot(region)).catch(() => {
+    throw Error('无法读取' + name + '的标注，请检查浏览器存储后重试。')
+  })
   if (destroyed) return
   if (data.region !== region || data.project !== 'local:' + region || (old && old.project !== data.project))
     throw Error('影像或草稿的地区与选区不一致，原标注已保留。')
   // 仅首次打开辅助版时读取课前样本，刷新页面保留之后的手工编辑。
-  const seed = !old && assistedLink && region === 'laiwu' ? await api('laiwu/assisted') : null
+  const seed = !old && assistedLink.value && region === 'laiwu' ? await api('laiwu/assisted') : null
   if (destroyed) return
   const work = old || { project: data.project, plan: seed || plain(data.plan), runs: {}, history: [], sync: null }
   validLocalPeriods(work.plan, data)
@@ -697,7 +699,7 @@ onUnmounted(() => {
       <div class="cloud-actions">
         <small>{{ saved }}</small>
         <a v-if="assisted || (localRegion === 'laiwu' && catalog.hasAssisted)"
-          class="sample-switch" :href="assisted ? '?laiwu=1' : '?laiwu=1&samples=assisted'"
+          class="sample-switch" :href="assisted ? '?laiwu=1&samples=original' : '?laiwu=1&samples=assisted'"
           target="_blank" rel="noopener">{{ assisted ? '打开我的原稿' : '打开辅助标注' }} ↗</a>
         <button :disabled="!plan.area" @click="jsonFile({ name: state.name, codes: state.codes, plan }, local ? state.name + '本机草稿' : '云端分类草稿')">备份草稿</button>
         <button
@@ -740,7 +742,7 @@ onUnmounted(() => {
           :retry="retryMap"
           @display="display = $event"
           :layer="layer"
-          :samples="plan.samples"
+          :samples="tab === 0 ? [] : plan.samples"
           :classes="plan.classes"
           :tool="tool"
           :year="year"
@@ -961,10 +963,6 @@ onUnmounted(() => {
               <button v-if="plan.periods.length > 2 && plan.periods.some(p => p.year === 2020) && plan.periods.some(p => p.year === 2025)"
                 @click="endpoints">仅用 2020 和 2025</button>
             </div>
-            <small v-if="assisted">辅助标注单独保存。初始点位依据 Sentinel-2 影像和 CLCD 选取，供课堂演示，未经实地核验。</small>
-            <p v-if="local && plan.samples.length" class="sample-summary">
-              已标注　{{ plan.periods.map(v => v.year + ' 年 ' + plan.samples.filter(s => s.year === v.year).length + ' 个').join('　·　') }}
-            </p>
             <p v-if="estimate?.error" class="cloud-error">{{ estimate.error }}</p>
             <h3>光谱指数 · {{ year }}</h3>
             <div class="indices">
@@ -1005,6 +1003,10 @@ onUnmounted(() => {
             <button v-if="plan.periods.length > 2" @click="dropYear">移除此年</button>
           </template>
           <template v-if="tab === 1">
+            <small v-if="assisted">辅助标注单独保存。初始点位依据 Sentinel-2 影像和 CLCD 选取，供课堂演示，未经实地核验。</small>
+            <p v-if="local && plan.samples.length" class="sample-summary">
+              已标注　{{ plan.periods.map(v => v.year + ' 年 ' + plan.samples.filter(s => s.year === v.year).length + ' 个').join('　·　') }}
+            </p>
             <p v-if="local">每年每类至少各标 1 个训练、验证和独立测试样本，三者选不同地块。可先做一年，在「训练与检验」查看本年分类图。</p>
             <div v-if="local" class="cloud-actions">
               <button @click="checkSamples" :disabled="loading || running || busy">课前检查样本</button>

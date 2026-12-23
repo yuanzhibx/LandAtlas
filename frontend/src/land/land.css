@@ -1118,3 +1118,16 @@ td button:hover:not(:disabled) {
   .land-top .actions button span { display: none; }
   .land-top { gap: 6px; padding-inline: 12px; }
 }
+
+.chart-page { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr); }
+.chart-content { display: grid; grid-template-rows: auto minmax(0,1fr) auto; min-height: 0; }
+.chart-context { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 8px 16px; background: white; }
+.chart-content > p { margin: auto; }
+@media (max-width: 960px) {
+  .chart-content { height: max(720px, 90dvh); }
+  .modes button { white-space: nowrap; }
+}
+@media (max-width: 600px) {
+  .land-top .modes button svg { display: none; }
+  .land-top .modes button { font-size: 12px; padding-inline: 1px; }
+}

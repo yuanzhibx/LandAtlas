@@ -5,6 +5,7 @@ const lines = {
   annual: 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16',
   transfer: 'M3 7h17l-4-4m5 14H4l4 4M3 7v3m18 7v-3',
   balance: 'M3 18 9 12l4 4 8-10M15 6h6v6M3 5h6M6 2v6m10 12h6',
+  charts: 'M3 3v18h18M7 17v-5m6 5V5m6 12V9',
   pattern: 'M2 6l10-4 10 4-10 4zM2 12l10 4 10-4M2 18l10 4 10-4',
   upload: 'M12 16V3M7 8l5-5 5 5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4',
   download: 'M12 3v13m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4',

@@ -309,7 +309,7 @@ for district in gangcheng.DISTRICTS:
 
 @app.get("/api/laiwu/assisted")
 def laiwu_assisted():
-    # 只允许读取本机固定位置的课前草稿。普通入口不载入样本，缺失或损坏时也不替换原稿。
+    # 只允许读取本机固定位置的课前草稿。辅助标注缺失或损坏时不替换个人原稿。
     path = gangcheng.directory("laiwu") / "辅助标注.json"
     try:
         doc = json.loads(path.read_bytes())
